@@ -10,8 +10,8 @@
 - `src/tide/sim.py` — `TideSim` (Notes + Browser, 4 pages) deterministic world with verified `step()`.
 - `src/tide/tasks.py`, `runner.py`, `policies.py` — declarative success predicates, per-step trace, baselines.
 - `bench/tasks.json` — seed-v0: 8 protocol-smoke tasks. Scripted 8/8; zero 0/8; dumb heuristic 5/8.
-- `bench/web/` — **TideBench-Web v0.1**: 15 Chromium fixture tasks, Playwright runner, scorer.
-  Scripted demo_plan = **15/15 tasks, 26/26 steps verified**. This is a harness check, not a model result.
+- `bench/web/` — **TideBench-Web v0.1**: **30** Chromium fixture tasks, Playwright runner, scorer.
+  Scripted demo_plan = **30/30 tasks, 45/45 steps verified**; zero policy 0/30. Harness check, not a model result.
 - `src/tide/generate.py` — deterministic D0 generator: 68 tasks, 102 state→action examples, 54/14 split.
   `data/d0/` (card + tasks.jsonl + examples.jsonl + meta.json).
 - `src/tide/mac.py` — **read-only** macOS AX snapshot → `tide.state.v0`. Verified live: Calculator 28 elements; Electron DSH 4 elements (Chromium AX hole). Never sends input.

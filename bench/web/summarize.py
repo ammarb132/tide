@@ -35,7 +35,7 @@ def main(traces_path: str | None = None, out_path: str | None = None) -> int:
     verified = sum(1 for t in traces for s in t["steps"] if s.get("verified"))
     results = {
         "suite": payload.get("suite", spec.get("suite")),
-        "policy": "scripted demo_plan (harness sanity only — not a model result)",
+        "policy": payload.get("policy", "scripted"),
         "n": n,
         "success": ok,
         "success_pct": round(100.0 * ok / n, 1) if n else 0.0,
@@ -45,7 +45,7 @@ def main(traces_path: str | None = None, out_path: str | None = None) -> int:
     }
     pathlib.Path(out_path).write_text(json.dumps(results, indent=2) + "\n")
 
-    print(f"TideBench-Web · {results['suite']} · scripted demo_plan")
+    print(f"TideBench-Web · {results['suite']} · {results['policy']}")
     print(f"  success {ok}/{n}  ({results['success_pct']}%)   verified steps {verified}/{total_steps}\n")
     for tr in traces:
         mark = "✓" if tr["success"] else "✗"

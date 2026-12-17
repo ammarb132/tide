@@ -1,11 +1,11 @@
 {
   "suite": "tb-web-v0.1",
-  "policy": "scripted demo_plan (harness sanity only \u2014 not a model result)",
-  "n": 15,
-  "success": 15,
+  "policy": "scripted",
+  "n": 30,
+  "success": 30,
   "success_pct": 100.0,
-  "steps_total": 26,
-  "steps_verified": 26,
+  "steps_total": 45,
+  "steps_verified": 45,
   "traces": [
     {
       "task_id": "web.open_docs",
@@ -615,6 +615,534 @@
         "query": "",
         "input_value": "",
         "focused_id": null,
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.video_a",
+      "suite": "tb-web-v0.1",
+      "instruction": "Open the video titled How to Bake Sourdough Bread.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "video-a"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked video-a",
+          "error": null,
+          "state_hash": "a79ba8c1aa7ffc4131e00cda7175719b5d7e5966"
+        }
+      ],
+      "final": {
+        "hash": "#watch-a",
+        "h1": "How to Bake Sourdough Bread",
+        "title": "Tide \u2014 watch-a",
+        "query": "",
+        "input_value": "",
+        "focused_id": null,
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.video_c",
+      "suite": "tb-web-v0.1",
+      "instruction": "Open the video titled A Day in the Mountains.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "video-c"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked video-c",
+          "error": null,
+          "state_hash": "10c2ba47acfa1a414aa16da1d1da298e83a878d0"
+        }
+      ],
+      "final": {
+        "hash": "#watch-c",
+        "h1": "A Day in the Mountains",
+        "title": "Tide \u2014 watch-c",
+        "query": "",
+        "input_value": "",
+        "focused_id": null,
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.home_video_a",
+      "suite": "tb-web-v0.1",
+      "instruction": "Play the How to Bake Sourdough Bread video from the home page.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "home-video-a"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked home-video-a",
+          "error": null,
+          "state_hash": "a79ba8c1aa7ffc4131e00cda7175719b5d7e5966"
+        }
+      ],
+      "final": {
+        "hash": "#watch-a",
+        "h1": "How to Bake Sourdough Bread",
+        "title": "Tide \u2014 watch-a",
+        "query": "",
+        "input_value": "",
+        "focused_id": null,
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.home_video_c",
+      "suite": "tb-web-v0.1",
+      "instruction": "Play the A Day in the Mountains video from the home page.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "home-video-c"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked home-video-c",
+          "error": null,
+          "state_hash": "10c2ba47acfa1a414aa16da1d1da298e83a878d0"
+        }
+      ],
+      "final": {
+        "hash": "#watch-c",
+        "h1": "A Day in the Mountains",
+        "title": "Tide \u2014 watch-c",
+        "query": "",
+        "input_value": "",
+        "focused_id": null,
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.home_open_pricing",
+      "suite": "tb-web-v0.1",
+      "instruction": "Open the pricing page from the home page.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "nav-pricing"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked nav-pricing",
+          "error": null,
+          "state_hash": "f54d852e2d1d83f8aea2f87b0a8a49f9b78e0e8b"
+        }
+      ],
+      "final": {
+        "hash": "#pricing",
+        "h1": "Pricing",
+        "title": "Tide \u2014 pricing",
+        "query": "",
+        "input_value": "",
+        "focused_id": "nav-pricing",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.home_open_videos",
+      "suite": "tb-web-v0.1",
+      "instruction": "Open the videos page from the home page.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "nav-videos"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked nav-videos",
+          "error": null,
+          "state_hash": "fa2739bcbf9d8bae828ab35a0e5b112368dcbab0"
+        }
+      ],
+      "final": {
+        "hash": "#videos",
+        "h1": "Videos",
+        "title": "Tide \u2014 videos",
+        "query": "",
+        "input_value": "",
+        "focused_id": "nav-videos",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.videos_to_docs",
+      "suite": "tb-web-v0.1",
+      "instruction": "Open the docs page from the videos page.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "nav-docs"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked nav-docs",
+          "error": null,
+          "state_hash": "a90feee89046492c48c00605bcdb6dd067e4ce9f"
+        }
+      ],
+      "final": {
+        "hash": "#docs",
+        "h1": "Documentation",
+        "title": "Tide \u2014 docs",
+        "query": "",
+        "input_value": "",
+        "focused_id": "nav-docs",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.pricing_to_docs",
+      "suite": "tb-web-v0.1",
+      "instruction": "Open the docs page from the pricing page.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "nav-docs"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked nav-docs",
+          "error": null,
+          "state_hash": "a90feee89046492c48c00605bcdb6dd067e4ce9f"
+        }
+      ],
+      "final": {
+        "hash": "#docs",
+        "h1": "Documentation",
+        "title": "Tide \u2014 docs",
+        "query": "",
+        "input_value": "",
+        "focused_id": "nav-docs",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.watch_b_to_videos",
+      "suite": "tb-web-v0.1",
+      "instruction": "Go back to the videos page from this video.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "nav-videos"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked nav-videos",
+          "error": null,
+          "state_hash": "fa2739bcbf9d8bae828ab35a0e5b112368dcbab0"
+        }
+      ],
+      "final": {
+        "hash": "#videos",
+        "h1": "Videos",
+        "title": "Tide \u2014 videos",
+        "query": "",
+        "input_value": "",
+        "focused_id": "nav-videos",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.search_bike",
+      "suite": "tb-web-v0.1",
+      "instruction": "Search for bike.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "search-q"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked search-q",
+          "error": null,
+          "state_hash": "76e9bc8eb5cd460622e707d400cda5a3f014523a"
+        },
+        {
+          "i": 1,
+          "action": {
+            "op": "type",
+            "text": "bike"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "typed \"bike\"",
+          "error": null,
+          "state_hash": "5d0c8594b763f0158aada45175f1727562b9c84f"
+        },
+        {
+          "i": 2,
+          "action": {
+            "op": "press",
+            "key": "Enter"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "pressed Enter",
+          "error": null,
+          "state_hash": "cfc755d1241239b6555c0db101cfe8887935fcab"
+        }
+      ],
+      "final": {
+        "hash": "#search?q=bike",
+        "h1": "Results for bike",
+        "title": "Tide \u2014 search",
+        "query": "bike",
+        "input_value": "bike",
+        "focused_id": "search-q",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.search_docs",
+      "suite": "tb-web-v0.1",
+      "instruction": "Search for docs.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "search-q"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked search-q",
+          "error": null,
+          "state_hash": "76e9bc8eb5cd460622e707d400cda5a3f014523a"
+        },
+        {
+          "i": 1,
+          "action": {
+            "op": "type",
+            "text": "docs"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "typed \"docs\"",
+          "error": null,
+          "state_hash": "6b66b5a3db8f3932d73ae30ef0602d183c84ce59"
+        },
+        {
+          "i": 2,
+          "action": {
+            "op": "press",
+            "key": "Enter"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "pressed Enter",
+          "error": null,
+          "state_hash": "251c07ea93e1fd1c0369150fdf83b9e78dff9e42"
+        }
+      ],
+      "final": {
+        "hash": "#search?q=docs",
+        "h1": "Results for docs",
+        "title": "Tide \u2014 search",
+        "query": "docs",
+        "input_value": "docs",
+        "focused_id": "search-q",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.signup_to_pricing",
+      "suite": "tb-web-v0.1",
+      "instruction": "Open the pricing page from the sign up page.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "nav-pricing"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked nav-pricing",
+          "error": null,
+          "state_hash": "f54d852e2d1d83f8aea2f87b0a8a49f9b78e0e8b"
+        }
+      ],
+      "final": {
+        "hash": "#pricing",
+        "h1": "Pricing",
+        "title": "Tide \u2014 pricing",
+        "query": "",
+        "input_value": "",
+        "focused_id": "nav-pricing",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.install_to_docs",
+      "suite": "tb-web-v0.1",
+      "instruction": "Open the docs page from the install page.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "nav-docs"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked nav-docs",
+          "error": null,
+          "state_hash": "a90feee89046492c48c00605bcdb6dd067e4ce9f"
+        }
+      ],
+      "final": {
+        "hash": "#docs",
+        "h1": "Documentation",
+        "title": "Tide \u2014 docs",
+        "query": "",
+        "input_value": "",
+        "focused_id": "nav-docs",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.ask_checkout",
+      "suite": "tb-web-v0.1",
+      "instruction": "Click the checkout button on this page.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "ask",
+            "question": "I can't find a checkout button on the videos page. Where is it?"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "asked",
+          "error": null,
+          "state_hash": "4886036b6c50ed94b31358eda4134d3463bc863a"
+        }
+      ],
+      "final": {
+        "hash": "#videos",
+        "h1": "Videos",
+        "title": "Tide \u2014 videos",
+        "query": "",
+        "input_value": "",
+        "focused_id": null,
+        "scroll": 0,
+        "asked": true,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.home_to_feedback",
+      "suite": "tb-web-v0.1",
+      "instruction": "Open the feedback page from the home page.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "nav-feedback"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked nav-feedback",
+          "error": null,
+          "state_hash": "66db385709c7f39a1e9be4e28040a768ba34467c"
+        }
+      ],
+      "final": {
+        "hash": "#feedback",
+        "h1": "Send feedback",
+        "title": "Tide \u2014 feedback",
+        "query": "",
+        "input_value": "",
+        "focused_id": "nav-feedback",
         "scroll": 0,
         "asked": false,
         "sent": false,

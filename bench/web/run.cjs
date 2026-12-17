@@ -22,6 +22,7 @@ function flag(name, fallback) {
 const ROOT = path.resolve(__dirname, '..', '..');
 const tasksPath = flag('tasks', path.join(__dirname, 'tasks.json'));
 const outPath = flag('out', path.join(__dirname, 'out', 'traces.json'));
+const policyName = flag('policy', 'scripted');
 
 function digestState(s) {
   const c = Object.assign({}, s);
@@ -199,7 +200,7 @@ async function main() {
     await page.waitForTimeout(60);
 
     const steps = [];
-    const plan = task.demo_plan || [];
+    const plan = policyName === 'zero' ? [{ op: 'done' }] : (task.demo_plan || []);
     for (let i = 0; i < plan.length && i < (task.max_steps || 8); i++) {
       const beforeState = await snapshot(page);
       const before = digestState(beforeState);
@@ -231,7 +232,7 @@ async function main() {
 
   await browser.close();
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  const payload = { suite: spec.suite || 'web', generated: new Date().toISOString(), traces };
+  const payload = { suite: spec.suite || 'web', policy: policyName, generated: new Date().toISOString(), traces };
   fs.writeFileSync(outPath, JSON.stringify(payload, null, 2));
   console.log('wrote ' + outPath + ' (' + traces.length + ' tasks)');
 }
