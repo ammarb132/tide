@@ -60,8 +60,27 @@ It needs only the Python standard library. No API keys, no network, no screensho
 | `src/tide/runner.py` | run a policy, collect per-step outcomes, summarise |
 | `src/tide/policies.py` | `ScriptedPolicy`, `zero_policy`, a deliberately dumb keyword baseline |
 | `bench/tasks.json` | **seed-v0**: 8 protocol-smoke tasks (NOT the real benchmark) |
-| `tests/` | protocol, simulator, runner tests — stdlib `unittest` only |
+| `bench/web/` | **TideBench-Web v0.1**: 15 deterministic Chromium tasks + Playwright runner + scorer |
+| `src/tide/generate.py` | deterministic D0 task + example generator (templates → verified plans) |
+| `data/d0/` | **tide-d0** dataset card + 68 tasks / 102 examples (synthetic, seed 0) |
+| `tests/` | protocol, simulator, runner, generator, ... tests — stdlib `unittest` only |
 | `examples/demo.py` | runs the seed suite and prints a trace |
+
+### TideBench-Web v0.1 — the harness sanity check
+
+15 hash-routed fixture pages, `setContent`, zero network. The runner reads the state
+snapshot from the live DOM and executes the task's `demo_plan`.
+
+```bash
+export TIDE_PLAYWRIGHT="$HOME/forgotten-sky-sanctuary/node_modules/playwright"
+export TIDE_CHROMIUM="$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-mac-arm64/chrome-headless-shell"
+node bench/web/run.cjs                       # writes bench/web/out/traces.json
+python3 bench/web/summarize.py               # scores with the task predicates
+```
+
+Current result: **15/15 tasks, 26/26 verified steps for the scripted demo_plan** — that only
+proves the harness, protocol and verifier work end to end. **It is not a model result.**
+The real baseline (prompt-only model / zero / heuristic) and the locked 30-task suite are next.
 
 ### Roadmap in one line each
 

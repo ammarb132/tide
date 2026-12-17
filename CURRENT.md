@@ -1,0 +1,35 @@
+# Tide — current state (2026-12-17)
+
+**Phase:** P0 done · P1 in progress (TideBench-Web v0.1) · D0 dataset generated.
+
+## Landed
+
+- `docs/MASTER_PLAN.md` — thesis, "best by far" definition, architecture, roadmap, budget, pre-mortem.
+- `docs/PROTOCOL.md` + `src/tide/protocol.py` — `tide.state.v0` / `tide.action.v0`; strict action
+  validation (no raw coordinates, no auto-submit, secure fields); stable content hash; JSON schema helper.
+- `src/tide/sim.py` — `TideSim` (Notes + Browser, 4 pages) deterministic world with verified `step()`.
+- `src/tide/tasks.py`, `runner.py`, `policies.py` — declarative success predicates, per-step trace, baselines.
+- `bench/tasks.json` — seed-v0: 8 protocol-smoke tasks. Scripted 8/8; zero 0/8; dumb heuristic 5/8.
+- `bench/web/` — **TideBench-Web v0.1**: 15 Chromium fixture tasks, Playwright runner, scorer.
+  Scripted demo_plan = **15/15 tasks, 26/26 steps verified**. This is a harness check, not a model result.
+- `src/tide/generate.py` — deterministic D0 generator: 68 tasks, 102 state→action examples, 54/14 split.
+  `data/d0/` (card + tasks.jsonl + examples.jsonl + meta.json).
+- Tests: **37 pass** (`PYTHONPATH=src python3 -m unittest discover -s tests`).
+
+## Open issues / next (in order)
+
+1. **Real baseline for TideBench-Web:** a prompt-only plan generator (any API model, JSON schema) and
+   a zero/noop baseline; record latency. Until then, only the scripted harness is measured.
+2. **Grow TideBench-Web to 30 tasks + adversarial negatives**; add per-phase timings and a results.json recommender; freeze suite v1.
+3. **P2**: `tide.mac.state()` read-only AX snapshot → `tide.state.v0` on the real Mac (does not use the live Drift).
+4. **P3**: teacher-generation pipeline + D1 (10k+ verified), scenario sampler.
+5. **P4**: first model (`tide-gate` or `tide-plan`) + card + locked eval.
+6. **Publish**: commit → GitHub (ammarb132), README + diff, then HF model/dataset.
+
+## Environment notes
+
+- Machine: M3 Pro 18 GB, disk nearly full (3.6 GB free as of Dec 17) → clean up before large model work.
+- Playwright: `~/forgotten-sky-sanctuary/node_modules/playwright`; Chromium headless shell
+  `~/Library/Caches/ms-playwright/chromium_headless_shell-1243/...`. Set `TIDE_PLAYWRIGHT`, `TIDE_CHROMIUM`.
+- Python 3.15 stdlib only for tests. No API keys in env (web search down).
+- Drift live source: `~/Library/Application Support/Ghosthand/source` (READ-ONLY reference; it is the running app).

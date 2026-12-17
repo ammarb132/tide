@@ -1,0 +1,11 @@
+{
+  "name": "tide-d0",
+  "seed": 0,
+  "n_tasks": 68,
+  "n_examples": 102,
+  "split": {
+    "train": 54,
+    "val": 14
+  },
+  "source": "deterministic templates over TideSim"
+}
