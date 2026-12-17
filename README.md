@@ -62,6 +62,7 @@ It needs only the Python standard library. No API keys, no network, no screensho
 | `bench/tasks.json` | **seed-v0**: 8 protocol-smoke tasks (NOT the real benchmark) |
 | `bench/web/` | **TideBench-Web v0.1**: 15 deterministic Chromium tasks + Playwright runner + scorer |
 | `src/tide/generate.py` | deterministic D0 task + example generator (templates → verified plans) |
+| `src/tide/mac.py` | **read-only** macOS AX snapshot → `tide.state.v0` (P2 seed; never sends input) |
 | `data/d0/` | **tide-d0** dataset card + 68 tasks / 102 examples (synthetic, seed 0) |
 | `tests/` | protocol, simulator, runner, generator, ... tests — stdlib `unittest` only |
 | `examples/demo.py` | runs the seed suite and prints a trace |
@@ -81,6 +82,20 @@ python3 bench/web/summarize.py               # scores with the task predicates
 Current result: **15/15 tasks, 26/26 verified steps for the scripted demo_plan** — that only
 proves the harness, protocol and verifier work end to end. **It is not a model result.**
 The real baseline (prompt-only model / zero / heuristic) and the locked 30-task suite are next.
+
+### Read-only macOS state (P2 seed)
+
+`tide.mac` turns the frontmost app's accessibility tree into a `tide.state.v0` dict.
+It only reads attributes. It never presses, types or posts an event.
+
+```bash
+PYTHONPATH=src ~/'Library/Application Support/Ghosthand/.venv/bin/python' -m tide.mac --check
+PYTHONPATH=src ~/'Library/Application Support/Ghosthand/.venv/bin/python' -m tide.mac --out state.json
+```
+
+On this machine: Calculator gave 28 elements and the DSH Electron window 4 (Chromium AX is
+disabled unless accessibility is on — exactly the coverage hole the plan expects). PyObjC
+is in the Ghosthand venv; a stock python just reports "not trusted".
 
 ### Roadmap in one line each
 

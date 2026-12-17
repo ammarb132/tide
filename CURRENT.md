@@ -14,14 +14,15 @@
   Scripted demo_plan = **15/15 tasks, 26/26 steps verified**. This is a harness check, not a model result.
 - `src/tide/generate.py` — deterministic D0 generator: 68 tasks, 102 state→action examples, 54/14 split.
   `data/d0/` (card + tasks.jsonl + examples.jsonl + meta.json).
-- Tests: **37 pass** (`PYTHONPATH=src python3 -m unittest discover -s tests`).
+- `src/tide/mac.py` — **read-only** macOS AX snapshot → `tide.state.v0`. Verified live: Calculator 28 elements; Electron DSH 4 elements (Chromium AX hole). Never sends input.
+- Tests: **40 pass** under the Ghosthand venv (with PyObjC); plain python3 runs 39 + 1 skip (`PYTHONPATH=src python3 -m unittest discover -s tests`).
 
 ## Open issues / next (in order)
 
 1. **Real baseline for TideBench-Web:** a prompt-only plan generator (any API model, JSON schema) and
    a zero/noop baseline; record latency. Until then, only the scripted harness is measured.
 2. **Grow TideBench-Web to 30 tasks + adversarial negatives**; add per-phase timings and a results.json recommender; freeze suite v1.
-3. **P2**: `tide.mac.state()` read-only AX snapshot → `tide.state.v0` on the real Mac (does not use the live Drift).
+3. **P2 (seed done)**: mac snapshot works (read-only). Next: `tide.mac` verified dispatch with live re-validation + the trace recorder.
 4. **P3**: teacher-generation pipeline + D1 (10k+ verified), scenario sampler.
 5. **P4**: first model (`tide-gate` or `tide-plan`) + card + locked eval.
 6. **Publish**: commit → GitHub (ammarb132), README + diff, then HF model/dataset.
