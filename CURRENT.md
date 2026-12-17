@@ -1,5 +1,8 @@
 # Tide — current state (2026-12-17)
 
+**Public repo:** https://github.com/ammarb132/tide (pushed; CI: unit tests workflow).
+**Live links:** [README](../README.md) · [benchmark](../bench/web/README.md) · [plan](../docs/MASTER_PLAN.md)
+
 **Phase:** P0 done · P1 in progress (TideBench-Web v0.1) · D0 dataset generated.
 
 ## Landed
