@@ -1,0 +1,89 @@
+# Tide
+
+**An open, state-first computer-control protocol, benchmark and model family.**
+
+> **Status: Phase 0 (scaffold).** Working protocol + deterministic simulator + seed runner + tests.
+> The real macOS adapter, browser benchmark, dataset and models come next (see the plan).
+
+Tide is the answer to one question: *can a small, local model reliably do what you ask on your Mac,
+prove it happened, and feel instant — without a screenshot, a cloud call, or a chat reply?*
+
+It is not another harness around someone else's model. It is a bet on three things:
+
+1. **State beats pixels** for routine desktop control: an accessibility/DOM state graph is exact, cheap, hash-able and verifiable.
+2. **A cascade beats a monolith**: a tiny gate picks among candidates in <100 ms; a small trained planner handles the rest; a frontier model is a last resort.
+3. **The verifier is the data engine**: before-hash → action → after-hash → *verified*. Verified outcomes are free labels; corrections are preference pairs.
+
+Read: [the master plan](docs/MASTER_PLAN.md) · [the protocol](docs/PROTOCOL.md)
+
+---
+
+## The protocol in 20 seconds
+
+```python
+from tide import TideSim, validate_action
+
+sim = TideSim({"app": "browser", "page": "home"})
+state = sim.snapshot().to_dict()     # what a policy sees
+print([e["id"] for e in state["elements"]])
+
+out = sim.step({"op": "click", "element_id": "browser.nav.docs"})
+print(out.ok, out.verified, out.effect)   # True True  page → docs
+
+validate_action({"op": "click", "x": 10, "y": 20})  # ['raw coordinates are not allowed…']
+```
+
+Everything is JSON. There is no raw-coordinate action and no auto-submit. `type` never presses Enter.
+`element_id` is revalidated against the live snapshot before dispatch. `verified:false` is a first-class
+result — an action that can't be read back is not a success.
+
+## Quickstart (this repo, right now)
+
+```bash
+cd ~/Developer/projects/tide
+export PYTHONPATH=src
+python3 examples/demo.py                    # seed suite: scripted vs zero vs dumb heuristic
+python3 -m unittest discover -s tests -v    # protocol + simulator + runner tests
+```
+
+It needs only the Python standard library. No API keys, no network, no screenshots.
+
+## What is in here today
+
+| Path | What it is |
+|---|---|
+| `docs/MASTER_PLAN.md` | the thesis, the "best by far" definition, architecture, roadmap, budget, pre-mortem |
+| `docs/PROTOCOL.md` | state / action / outcome / trace contract (`tide.state.v0`, `tide.action.v0`) |
+| `src/tide/protocol.py` | dataclasses + strict action validation + stable content hash |
+| `src/tide/sim.py` | `TideSim`: a tiny deterministic stand-in desktop (Notes + Browser, 4 pages) |
+| `src/tide/tasks.py` | task spec + declarative success predicates |
+| `src/tide/runner.py` | run a policy, collect per-step outcomes, summarise |
+| `src/tide/policies.py` | `ScriptedPolicy`, `zero_policy`, a deliberately dumb keyword baseline |
+| `bench/tasks.json` | **seed-v0**: 8 protocol-smoke tasks (NOT the real benchmark) |
+| `tests/` | protocol, simulator, runner tests — stdlib `unittest` only |
+| `examples/demo.py` | runs the seed suite and prints a trace |
+
+### Roadmap in one line each
+
+- **P1 — the ruler:** TideBench-Web, 30 deterministic Chromium/Playwright tasks, one-command runner, published table.
+- **P2 — real state:** `tide.mac.state()` — read-only accessibility snapshot → `tide.state.v0`; verified dispatch.
+- **P3 — the data engine:** simulator + teacher + verifier → 10k+ verified examples (D0), published dataset.
+- **P4 — the models:** `tide-gate` (candidate scorer) + `tide-plan` (1.5–4B planner, SFT, constrained JSON).
+- **P5 — the flywheel:** DPO → GRPO with the verifier as reward; locked benchmark; public release.
+
+## What makes it different
+
+- **State-first, not pixel-first.** Drift proved a Mac voice controller can be 210 ms median on synthetic voices; RAMVISION proved the world-state ledger. Tide combines both and opens them.
+- **Small trained models, not a prompt chain.** A gate, a planner and a verifier; each replaceable; all open weights.
+- **A public ruler.** Nobody in this space quotes numbers measured the same way. TideBench fixes that: locked tasks, seeds, raw CSV, failures in the denominator, `p50/p90` end-of-speech → verified effect.
+- **A verifier-based data flywheel.** This is the part that compounds.
+
+## What comes from where (credit)
+
+Drift (this project's local Mac baseline), Freefall (per-phase clocks, streaming), iCode Dive (journal/replay),
+DeskDive (single-binary, MCP), LocalDive (one-token decisions), OpenSky (realtime duplex), RAMVISION (state ledger),
+and your OpenJev decision-gate measurement (2500 → 200 ms).
+
+## Licence
+
+Apache-2.0 (see `LICENSE`). Datasets and weights will get their own cards when published.

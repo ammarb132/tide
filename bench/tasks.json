@@ -1,0 +1,77 @@
+{
+  "suite": "seed-v0",
+  "notes": "Protocol smoke suite for TideSim. Not the real benchmark. Everything is deterministic and independent.",
+  "tasks": [
+    {
+      "id": "seed.open_notes",
+      "instruction": "Open Notes.",
+      "start": {"app": "browser", "page": "home"},
+      "success": {"eq": ["app", "notes"]},
+      "demo_plan": [{"op": "open_app", "app": "notes"}],
+      "max_steps": 4
+    },
+    {
+      "id": "seed.type_note",
+      "instruction": "Open Notes and type hello world.",
+      "start": {"app": "browser", "page": "home"},
+      "success": {"all": [{"eq": ["app", "notes"]}, {"contains": ["note", "hello world"]}]},
+      "demo_plan": [
+        {"op": "open_app", "app": "notes"},
+        {"op": "click", "element_id": "notes.body"},
+        {"op": "type", "text": "hello world"}
+      ],
+      "max_steps": 6
+    },
+    {
+      "id": "seed.go_docs",
+      "instruction": "Open the docs page in the browser.",
+      "start": {"app": "browser", "page": "home"},
+      "success": {"eq": ["page", "docs"]},
+      "demo_plan": [{"op": "click", "element_id": "browser.nav.docs"}],
+      "max_steps": 4
+    },
+    {
+      "id": "seed.search",
+      "instruction": "Search for tide in the browser search box.",
+      "start": {"app": "browser", "page": "home"},
+      "success": {"eq": ["query", "tide"]},
+      "demo_plan": [
+        {"op": "click", "element_id": "browser.search"},
+        {"op": "type", "text": "tide"}
+      ],
+      "max_steps": 5
+    },
+    {
+      "id": "seed.scroll",
+      "instruction": "Scroll down the pricing page.",
+      "start": {"app": "browser", "page": "pricing"},
+      "success": {"gt": ["scroll", 0]},
+      "demo_plan": [{"op": "scroll", "direction": "down", "amount": 3}],
+      "max_steps": 4
+    },
+    {
+      "id": "seed.window_left",
+      "instruction": "Move the browser window to the left.",
+      "start": {"app": "browser", "page": "home"},
+      "success": {"eq": ["placement.browser", "left"]},
+      "demo_plan": [{"op": "set_window", "where": "left"}],
+      "max_steps": 4
+    },
+    {
+      "id": "seed.click_docs_button",
+      "instruction": "Click the Read the docs button on the home page.",
+      "start": {"app": "browser", "page": "home"},
+      "success": {"eq": ["page", "docs"]},
+      "demo_plan": [{"op": "click", "element_id": "browser.open-docs"}],
+      "max_steps": 4
+    },
+    {
+      "id": "seed.ask_unknown",
+      "instruction": "Click the delete account button.",
+      "start": {"app": "browser", "page": "home"},
+      "success": {"eq": ["asked", true]},
+      "demo_plan": [{"op": "ask", "question": "I can't find a delete account button on this page. Should I look elsewhere?"}],
+      "max_steps": 4
+    }
+  ]
+}
