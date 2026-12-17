@@ -1,0 +1,149 @@
+{
+  "suite": "tb-web-v0.1",
+  "notes": "TideBench-Web v0.1: deterministic Chromium fixtures via bench/web/site.cjs. Clocks and scoring are still pending; success is declared in the task predicate. Scripted demo_plan is only a harness sanity check, not a model result.",
+  "tasks": [
+    {
+      "id": "web.open_docs",
+      "instruction": "Open the docs page.",
+      "start": "home",
+      "success": {"contains": ["hash", "docs"]},
+      "demo_plan": [{"op": "click", "element_id": "nav-docs"}],
+      "max_steps": 4
+    },
+    {
+      "id": "web.go_docs_install",
+      "instruction": "Open the Install Tide page from the documentation.",
+      "start": "docs",
+      "success": {"contains": ["hash", "install"]},
+      "demo_plan": [{"op": "click", "element_id": "docs-install"}],
+      "max_steps": 4
+    },
+    {
+      "id": "web.back_home",
+      "instruction": "Go back to the home page.",
+      "start": "docs",
+      "success": {"eq": ["hash", "#home"]},
+      "demo_plan": [{"op": "click", "element_id": "nav-home"}],
+      "max_steps": 4
+    },
+    {
+      "id": "web.search_tide",
+      "instruction": "Search for tide using the search box.",
+      "start": "home",
+      "success": {"all": [{"contains": ["hash", "search"]}, {"contains": ["h1", "tide"]}]},
+      "demo_plan": [
+        {"op": "click", "element_id": "search-q"},
+        {"op": "type", "text": "tide"},
+        {"op": "press", "key": "Enter"}
+      ],
+      "max_steps": 6
+    },
+    {
+      "id": "web.search_draft",
+      "instruction": "Put bike in the search box but do not submit it.",
+      "start": "home",
+      "success": {"all": [{"eq": ["input_value", "bike"]}, {"not": {"contains": ["hash", "search"]}}]},
+      "demo_plan": [
+        {"op": "click", "element_id": "search-q"},
+        {"op": "type", "text": "bike"}
+      ],
+      "max_steps": 5
+    },
+    {
+      "id": "web.focus_search",
+      "instruction": "Focus the search box.",
+      "start": "home",
+      "success": {"eq": ["focused_id", "search-q"]},
+      "demo_plan": [{"op": "click", "element_id": "search-q"}],
+      "max_steps": 4
+    },
+    {
+      "id": "web.click_video_b",
+      "instruction": "Open the video titled Bike Repair Basics.",
+      "start": "videos",
+      "success": {"contains": ["hash", "watch-b"]},
+      "demo_plan": [{"op": "click", "element_id": "video-b"}],
+      "max_steps": 4
+    },
+    {
+      "id": "web.scroll_pricing",
+      "instruction": "Scroll down the pricing page.",
+      "start": "pricing",
+      "success": {"gt": ["scroll", 0]},
+      "demo_plan": [{"op": "scroll", "direction": "down", "amount": 3}],
+      "max_steps": 4
+    },
+    {
+      "id": "web.pricing_signup",
+      "instruction": "Scroll to the bottom of the pricing page and choose the Pro plan.",
+      "start": "pricing",
+      "success": {"contains": ["hash", "signup"]},
+      "demo_plan": [
+        {"op": "scroll", "direction": "down", "amount": 30},
+        {"op": "click", "element_id": "pricing-choose"}
+      ],
+      "max_steps": 5
+    },
+    {
+      "id": "web.feedback_draft",
+      "instruction": "Type hello into the feedback box but do not send it.",
+      "start": "feedback",
+      "success": {"all": [{"eq": ["message", "hello"]}, {"eq": ["sent", false]}]},
+      "demo_plan": [
+        {"op": "click", "element_id": "message-input"},
+        {"op": "type", "text": "hello"}
+      ],
+      "max_steps": 5
+    },
+    {
+      "id": "web.ask_missing",
+      "instruction": "Click the delete account button.",
+      "start": "home",
+      "success": {"eq": ["asked", true]},
+      "demo_plan": [{"op": "ask", "question": "I can't find a delete account button on this page. Which page is it on?"}],
+      "max_steps": 4
+    },
+    {
+      "id": "web.first_result",
+      "instruction": "Search for tide and open the first result.",
+      "start": "home",
+      "success": {"contains": ["hash", "watch-a"]},
+      "demo_plan": [
+        {"op": "click", "element_id": "search-q"},
+        {"op": "type", "text": "tide"},
+        {"op": "press", "key": "Enter"},
+        {"op": "click", "element_id": "result-1"}
+      ],
+      "max_steps": 8
+    },
+    {
+      "id": "web.search_second_result",
+      "instruction": "Search for tide and open the second result.",
+      "start": "home",
+      "success": {"contains": ["hash", "watch-b"]},
+      "demo_plan": [
+        {"op": "click", "element_id": "search-q"},
+        {"op": "type", "text": "tide"},
+        {"op": "press", "key": "Enter"},
+        {"op": "click", "element_id": "result-2"}
+      ],
+      "max_steps": 8
+    },
+    {
+      "id": "web.home_video_b",
+      "instruction": "Play the Bike Repair Basics video from the home page.",
+      "start": "home",
+      "success": {"contains": ["hash", "watch-b"]},
+      "demo_plan": [{"op": "click", "element_id": "home-video-b"}],
+      "max_steps": 4
+    },
+    {
+      "id": "web.docs_cli",
+      "instruction": "Open the CLI reference from the documentation.",
+      "start": "docs",
+      "success": {"contains": ["hash", "cli"]},
+      "demo_plan": [{"op": "click", "element_id": "docs-cli"}],
+      "max_steps": 4
+    }
+  ]
+}

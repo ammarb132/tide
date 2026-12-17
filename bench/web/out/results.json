@@ -1,0 +1,625 @@
+{
+  "suite": "tb-web-v0.1",
+  "policy": "scripted demo_plan (harness sanity only \u2014 not a model result)",
+  "n": 15,
+  "success": 15,
+  "success_pct": 100.0,
+  "steps_total": 26,
+  "steps_verified": 26,
+  "traces": [
+    {
+      "task_id": "web.open_docs",
+      "suite": "tb-web-v0.1",
+      "instruction": "Open the docs page.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "nav-docs"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked nav-docs",
+          "error": null,
+          "state_hash": "a90feee89046492c48c00605bcdb6dd067e4ce9f"
+        }
+      ],
+      "final": {
+        "hash": "#docs",
+        "h1": "Documentation",
+        "title": "Tide \u2014 docs",
+        "query": "",
+        "input_value": "",
+        "focused_id": "nav-docs",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.go_docs_install",
+      "suite": "tb-web-v0.1",
+      "instruction": "Open the Install Tide page from the documentation.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "docs-install"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked docs-install",
+          "error": null,
+          "state_hash": "1cef53d0c61779437463d46ecc19d5e35a8320bd"
+        }
+      ],
+      "final": {
+        "hash": "#install",
+        "h1": "Install Tide",
+        "title": "Tide \u2014 install",
+        "query": "",
+        "input_value": "",
+        "focused_id": null,
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.back_home",
+      "suite": "tb-web-v0.1",
+      "instruction": "Go back to the home page.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "nav-home"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked nav-home",
+          "error": null,
+          "state_hash": "973e56b46f28d22b54cd609466a1feac7f5e493b"
+        }
+      ],
+      "final": {
+        "hash": "#home",
+        "h1": "Welcome to Tide",
+        "title": "Tide \u2014 home",
+        "query": "",
+        "input_value": "",
+        "focused_id": "nav-home",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.search_tide",
+      "suite": "tb-web-v0.1",
+      "instruction": "Search for tide using the search box.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "search-q"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked search-q",
+          "error": null,
+          "state_hash": "76e9bc8eb5cd460622e707d400cda5a3f014523a"
+        },
+        {
+          "i": 1,
+          "action": {
+            "op": "type",
+            "text": "tide"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "typed \"tide\"",
+          "error": null,
+          "state_hash": "434d839a1e5b20b52a12dbbed771c0728cd776ed"
+        },
+        {
+          "i": 2,
+          "action": {
+            "op": "press",
+            "key": "Enter"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "pressed Enter",
+          "error": null,
+          "state_hash": "ca906e279727a8f5f3c2ce81246f2f3bba057741"
+        }
+      ],
+      "final": {
+        "hash": "#search?q=tide",
+        "h1": "Results for tide",
+        "title": "Tide \u2014 search",
+        "query": "tide",
+        "input_value": "tide",
+        "focused_id": "search-q",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.search_draft",
+      "suite": "tb-web-v0.1",
+      "instruction": "Put bike in the search box but do not submit it.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "search-q"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked search-q",
+          "error": null,
+          "state_hash": "76e9bc8eb5cd460622e707d400cda5a3f014523a"
+        },
+        {
+          "i": 1,
+          "action": {
+            "op": "type",
+            "text": "bike"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "typed \"bike\"",
+          "error": null,
+          "state_hash": "5d0c8594b763f0158aada45175f1727562b9c84f"
+        }
+      ],
+      "final": {
+        "hash": "#home",
+        "h1": "Welcome to Tide",
+        "title": "Tide \u2014 home",
+        "query": "",
+        "input_value": "bike",
+        "focused_id": "search-q",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.focus_search",
+      "suite": "tb-web-v0.1",
+      "instruction": "Focus the search box.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "search-q"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked search-q",
+          "error": null,
+          "state_hash": "76e9bc8eb5cd460622e707d400cda5a3f014523a"
+        }
+      ],
+      "final": {
+        "hash": "#home",
+        "h1": "Welcome to Tide",
+        "title": "Tide \u2014 home",
+        "query": "",
+        "input_value": "",
+        "focused_id": "search-q",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.click_video_b",
+      "suite": "tb-web-v0.1",
+      "instruction": "Open the video titled Bike Repair Basics.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "video-b"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked video-b",
+          "error": null,
+          "state_hash": "c204cfc844fa630ff15a021618ec87030d4a1b4d"
+        }
+      ],
+      "final": {
+        "hash": "#watch-b",
+        "h1": "Bike Repair Basics",
+        "title": "Tide \u2014 watch-b",
+        "query": "",
+        "input_value": "",
+        "focused_id": null,
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.scroll_pricing",
+      "suite": "tb-web-v0.1",
+      "instruction": "Scroll down the pricing page.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "scroll",
+            "direction": "down",
+            "amount": 3
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "scrolled 300",
+          "error": null,
+          "state_hash": "38c16ade329a7d0ef9455e1e2a56262dd2696694"
+        }
+      ],
+      "final": {
+        "hash": "#pricing",
+        "h1": "Pricing",
+        "title": "Tide \u2014 pricing",
+        "query": "",
+        "input_value": "",
+        "focused_id": null,
+        "scroll": 300,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.pricing_signup",
+      "suite": "tb-web-v0.1",
+      "instruction": "Scroll to the bottom of the pricing page and choose the Pro plan.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "scroll",
+            "direction": "down",
+            "amount": 30
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "scrolled 3000",
+          "error": null,
+          "state_hash": "4583e2bef0dbc820a1ed8ac211a819882e9c6653"
+        },
+        {
+          "i": 1,
+          "action": {
+            "op": "click",
+            "element_id": "pricing-choose"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked pricing-choose",
+          "error": null,
+          "state_hash": "7dc61d9202b8a98899111e48959982b1d75b6c72"
+        }
+      ],
+      "final": {
+        "hash": "#signup",
+        "h1": "Sign up",
+        "title": "Tide \u2014 signup",
+        "query": "",
+        "input_value": "",
+        "focused_id": null,
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.feedback_draft",
+      "suite": "tb-web-v0.1",
+      "instruction": "Type hello into the feedback box but do not send it.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "message-input"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked message-input",
+          "error": null,
+          "state_hash": "9be97d51a880932aba12b9fe643f04e87199197a"
+        },
+        {
+          "i": 1,
+          "action": {
+            "op": "type",
+            "text": "hello"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "typed \"hello\"",
+          "error": null,
+          "state_hash": "060e47022f1a3816e42923cf86fc162592a80945"
+        }
+      ],
+      "final": {
+        "hash": "#feedback",
+        "h1": "Send feedback",
+        "title": "Tide \u2014 feedback",
+        "query": "",
+        "input_value": "",
+        "focused_id": "message-input",
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": "hello"
+      }
+    },
+    {
+      "task_id": "web.ask_missing",
+      "suite": "tb-web-v0.1",
+      "instruction": "Click the delete account button.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "ask",
+            "question": "I can't find a delete account button on this page. Which page is it on?"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "asked",
+          "error": null,
+          "state_hash": "9962d9f08edf1da2305b1c816ceb30dd47fd5014"
+        }
+      ],
+      "final": {
+        "hash": "#home",
+        "h1": "Welcome to Tide",
+        "title": "Tide \u2014 home",
+        "query": "",
+        "input_value": "",
+        "focused_id": null,
+        "scroll": 0,
+        "asked": true,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.first_result",
+      "suite": "tb-web-v0.1",
+      "instruction": "Search for tide and open the first result.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "search-q"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked search-q",
+          "error": null,
+          "state_hash": "76e9bc8eb5cd460622e707d400cda5a3f014523a"
+        },
+        {
+          "i": 1,
+          "action": {
+            "op": "type",
+            "text": "tide"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "typed \"tide\"",
+          "error": null,
+          "state_hash": "434d839a1e5b20b52a12dbbed771c0728cd776ed"
+        },
+        {
+          "i": 2,
+          "action": {
+            "op": "press",
+            "key": "Enter"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "pressed Enter",
+          "error": null,
+          "state_hash": "ca906e279727a8f5f3c2ce81246f2f3bba057741"
+        },
+        {
+          "i": 3,
+          "action": {
+            "op": "click",
+            "element_id": "result-1"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked result-1",
+          "error": null,
+          "state_hash": "b22aed7fe5732b12012869d369a1e9c65aa68bd1"
+        }
+      ],
+      "final": {
+        "hash": "#watch-a",
+        "h1": "How to Bake Sourdough Bread",
+        "title": "Tide \u2014 watch-a",
+        "query": "tide",
+        "input_value": "tide",
+        "focused_id": null,
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.search_second_result",
+      "suite": "tb-web-v0.1",
+      "instruction": "Search for tide and open the second result.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "search-q"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked search-q",
+          "error": null,
+          "state_hash": "76e9bc8eb5cd460622e707d400cda5a3f014523a"
+        },
+        {
+          "i": 1,
+          "action": {
+            "op": "type",
+            "text": "tide"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "typed \"tide\"",
+          "error": null,
+          "state_hash": "434d839a1e5b20b52a12dbbed771c0728cd776ed"
+        },
+        {
+          "i": 2,
+          "action": {
+            "op": "press",
+            "key": "Enter"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "pressed Enter",
+          "error": null,
+          "state_hash": "ca906e279727a8f5f3c2ce81246f2f3bba057741"
+        },
+        {
+          "i": 3,
+          "action": {
+            "op": "click",
+            "element_id": "result-2"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked result-2",
+          "error": null,
+          "state_hash": "d1609cf689cc0ec08d2e299d2eeeee8987c73115"
+        }
+      ],
+      "final": {
+        "hash": "#watch-b",
+        "h1": "Bike Repair Basics",
+        "title": "Tide \u2014 watch-b",
+        "query": "tide",
+        "input_value": "tide",
+        "focused_id": null,
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.home_video_b",
+      "suite": "tb-web-v0.1",
+      "instruction": "Play the Bike Repair Basics video from the home page.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "home-video-b"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked home-video-b",
+          "error": null,
+          "state_hash": "c204cfc844fa630ff15a021618ec87030d4a1b4d"
+        }
+      ],
+      "final": {
+        "hash": "#watch-b",
+        "h1": "Bike Repair Basics",
+        "title": "Tide \u2014 watch-b",
+        "query": "",
+        "input_value": "",
+        "focused_id": null,
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    },
+    {
+      "task_id": "web.docs_cli",
+      "suite": "tb-web-v0.1",
+      "instruction": "Open the CLI reference from the documentation.",
+      "success": true,
+      "steps": [
+        {
+          "i": 0,
+          "action": {
+            "op": "click",
+            "element_id": "docs-cli"
+          },
+          "ok": true,
+          "verified": true,
+          "effect": "clicked docs-cli",
+          "error": null,
+          "state_hash": "3d629e75bd237c3acc1bfa33352721682e4ee5ed"
+        }
+      ],
+      "final": {
+        "hash": "#cli",
+        "h1": "CLI reference",
+        "title": "Tide \u2014 cli",
+        "query": "",
+        "input_value": "",
+        "focused_id": null,
+        "scroll": 0,
+        "asked": false,
+        "sent": false,
+        "message": ""
+      }
+    }
+  ]
+}
