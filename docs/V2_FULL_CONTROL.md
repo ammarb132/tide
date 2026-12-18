@@ -289,7 +289,7 @@ A launch claim is only valid if produced by `tide bench run` and reproducible fr
 - [x] V2 doc (this file)
 - [x] `tide.timeline` — six clocks (JSONL)
 - [x] `tide.schedule` — DAG scheduler with deps, keys, optional, cancellation, speedup
-- [ ] `tide.ledger` — rev, snapshot, delta, wait_for on TideSim (the Mac version after)
+- [x] `tide.ledger` — rev, snapshot, delta, subscribe, wait_for, stale-rev guard on TideSim (the Mac version after)
 - [ ] tb-parallel task spec (TideSim first; then Chromium)
 
 ### Sprint 2 — real events (week 1–2)

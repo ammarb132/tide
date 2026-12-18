@@ -73,6 +73,7 @@ It needs only the Python standard library. No API keys, no network, no screensho
 | `docs/V2_FULL_CONTROL.md` | **the Skydive-class game plan**: ledger, DAG scheduler, streaming, six clocks |
 | `src/tide/schedule.py` | parallel DAG executor: deps, per-app keys, optional, cancellation, speedup |
 | `src/tide/timeline.py` | six-clock monotonic timeline (JSONL) for latency claims |
+| `src/tide/ledger.py` | **V2 ledger**: revs, immutable snapshots, deltas, subscribe, wait_for, stale-rev guard |
 | `examples/schedule_demo.py` | 2 launches + tile → 1.81× wall speedup over serial |
 
 ### TideBench-Web v0.1 — the harness sanity check

@@ -23,7 +23,8 @@
 - **Prompt-only baseline**: Liquid d1-2B MLX 4-bit choice API over the same 45 steps/candidates → 26/45 = 57.8%, 14/30 tasks. (`bench/web/baseline_d1.py`, `bench/web/out/d1-baseline.json`). Gate 60% ≈ d1 57.8% — tiny data.
 - **V2**: docs/V2_FULL_CONTROL.md; `tide.schedule` DAG scheduler (deps, per-app keys, optional, cancellation, speedup) + `tide.timeline` six clocks; demo: 2 launches+tile 1.81× speedup; +12 tests.
 - **Prompt-only baseline** d1-2B: 26/45=57.8% vs gate-web LOO 60.0%.
-- Tests: **64** — all pass with numpy in the Ghosthand venv; plain python3: 58 pass + 6 skips under the Ghosthand venv (with PyObjC); plain python3 runs 39 + 1 skip (`PYTHONPATH=src python3 -m unittest discover -s tests`).
+- **V2 ledger**: `tide.ledger` — revisions, immutable snapshots, delta, subscribe, event-driven wait_for, StaleState guard; +9 tests.
+- Tests: **73** — all pass with numpy in the Ghosthand venv; plain python3: 67 pass + 6 skips under the Ghosthand venv (with PyObjC); plain python3 runs 39 + 1 skip (`PYTHONPATH=src python3 -m unittest discover -s tests`).
 
 ## Open issues / next (in order)
 
