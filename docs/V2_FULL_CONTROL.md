@@ -1,0 +1,361 @@
+# TIDE V2 — full computer control at Skydive speed
+
+**The game plan for the real thing.** This supersedes the "single-step gate on 30 web tasks" framing.
+TideBench, the gates, the dataset — they stay — but they are now the **measuring instrument and the
+fast layer of a full, continuous computer-control system**.
+
+> The complaint about v0 is fair: a gate that picks one of 14 candidates is not a Skydive.
+> A Skydive-class system hears you continuously, already knows the screen before you finish,
+> plans a whole job as a graph, does several things at once, checks what happened, and recovers.
+> That is what V2 is.
+
+---
+
+## 0. The user experience we are aiming at
+
+- You talk normally, mid-sentence it is already getting ready. You stop: the first window has
+  already moved.
+- "Open Chrome and Notes, put them side by side, and search for the best running shoes" →
+  two launches start **in parallel**, the layout happens the moment both are ready, the search
+  and the notes open at the same time.
+- You can interrupt ("no, the other one") — in-flight work is cancelled within a frame.
+- It never needs a screenshot to do a normal task, but it can look when it has to.
+- It says what it did, shows a receipt, and can undo most of it.
+- If it is not sure, it points / asks — never a confident wrong click.
+
+**Targets (all measured, no adjectives):**
+
+| target | number |
+|---|---|
+| end-of-speech → first visible effect | p50 **≤ 200 ms**; p90 ≤ 400 ms |
+| loop iteration (state known → next verified action) | **≤ 100 ms** median |
+| composite tasks with independent steps | **≥ 2–4×** wall speedup vs a serial plan |
+| verified success on locked TideBench-Full | **≥ 95%** on routine, 0 wrong-target on safety |
+| actions that need a cloud call | **0%** on the base path |
+| local memory | fits 18 GB Apple silicon |
+
+---
+
+## 1. The five upgrades over v0
+
+| # | v0 | V2 |
+|---|---|---|
+| 1 | request → response | **a stream**: always listening, partial transcripts, rolling intent |
+| 2 | snapshot | **ledger**: evented state graph, revisions, deltas, causal history |
+| 3 | one action per step | **a DAG**: dependency graph, parallel execution, per-app locks |
+| 4 | one gate | **a team**: streaming intent + gate + planner + verifier + world model |
+| 5 | static plan, execute later | **speculation**: prepare during speech; start reversible steps early |
+
+---
+
+## 2. The system
+
+```
+ ┌── microphone, always warm ─────────┐      ┌── screen state, evented ─────────────────┐
+ │ VAD → streaming ASR → partials     │      │ AXObserver · DOM MutationObserver ·      │
+ │      ↓                             │      │ window/process/clipboard notifications   │
+ │  rolling intent hypothesis         │      │ change-gated ScreenCaptureKit (pixels)   │
+ └──────┬─────────────────────────────┘      └───────────────────┬───────────────────────┘
+        │                                                   rev++
+        ▼                                                        ▼
+ ┌────────────────────────────┐                    ┌─────────────────────────────────────┐
+ │ STREAMING INTENT            │                    │  WORLD LEDGER                        │
+ │  partial → top-k intent     │                    │  immutable snapshots @rev            │
+ │  confidence → speculate     │                    │  deltas · hashes · causality         │
+ └────────────┬───────────────┘                    └─────────────┬──────────────────────┘
+              │                                                 │ snapshot(rev)
+              ▼                                                 ▼
+ ┌──────────────────────── decision cascade ─────────────────────────────────────────┐
+ │ L0 exact / grammar / direct                ~1 ms                                   │
+ │ L1 tide-gate: candidate scorer             ~20–60 ms                              │
+ │ L2 tide-plan: 1.5–4B → action DAG         ~200–600 ms (only on a NEW job)          │
+ │ L3 frontier API or big local model         slow, fallback only                     │
+ └──────────────────────────────────────────┬────────────────────────────────────────┘
+                                             │  plan = DAG + expected diffs + confidence
+                                             ▼
+ ┌──────────────────── PARALLEL EXECUTOR (tide.schedule) ────────────────────────────┐
+ │ ready queue · max_parallel · per-app actor (key) · dependency edges                 │
+ │ speculation · cancellation epoch · budgets · loop/stale guards · undo journal       │
+ └──────────────────────────────────────────┬────────────────────────────────────────┘
+                                             ▼
+ ┌──────────────────── VERIFIER ──────────────────────────────────────────────────────┐
+ │ before-rev → expected diff → after-rev → verified ? retry/repair : ask : undo       │
+ └──────────────────────────────────────────┬────────────────────────────────────────┘
+                                             ▼
+                           FEEDBACK (panel, six clocks)   →   TRACE  →  dataset → model
+```
+
+---
+
+## 3. The ledger: stop taking snapshots, keep a world
+
+**Every snapshot is an immutable value with a revision number** (`rev`). An action names the rev it
+was planned against. At dispatch the executor re-checks: `if ledger.rev != plan.rev → re-resolve
+or refuse`. Nothing is clicked in a world the planner did not see.
+
+**Event sources** feed one append-only log:
+
+| source | examples | latency |
+|---|---|---|
+| `AXObserver` (macOS) | focus changed, value changed, rows inserted, window moved | ~1–5 ms |
+| DOM bridge (browser) | MutationObserver, navigation, input events | ~1 ms in-page |
+| NSWorkspace | app activated, window created/minimised/fullscreen | <10 ms |
+| process / kqueue | app exited, child spawned | <5 ms |
+| clipboard | pasteboard changes | <5 ms |
+| pixel gate | ScreenCaptureKit — only frames whose pixels changed (vision fallback) | ~16 ms/frame |
+| timers | explicit settle / deadline | — |
+
+**Each event** is one line:
+
+```json
+{"rev": 1842, "t": 1760000000123, "source": "ax.value", "app": "chrome",
+ "what": "webarea/url changed", "before_hash": "…", "after_hash": "…",
+ "cause": "action:a81f"}
+```
+
+`cause` is how we know whether *our own action* produced the change. A user click and our click look
+the same in raw events; the cause field separates them. This is also the verifier's data:
+`effect observed within the budget after action a81f → verified`.
+
+**Ledger API we need:**
+
+```python
+ledger.rev                         # monotonic int
+ledger.snapshot(rev=None)          # State (tide.state.v0) — from cache, <2 ms warm
+ledger.delta(since=rev)            # compact: added/changed/removed elements, url, focus, ...
+ledger.history(last_n=20)          # action → outcome → rev
+ledger.wait_for(predicate, timeout_ms) # event-driven, never a sleep loop
+ledger.subscribe(callback)         # push, not poll
+```
+
+**Cost control:** snapshot is materialised from cached node hashes; after an event only the dirty
+subtree is re-read. A cold traversal of a 500-node AX tree is ~10–40 ms; a warm delta is <2 ms.
+**Delta is what the model sees** — not the whole 500-node tree.
+
+---
+
+## 4. The scheduler: plans are DAGs, not steps
+
+Implemented in [`src/tide/schedule.py`](../src/tide/schedule.py) (v0 in this round).
+
+```python
+@dataclass(frozen=True)
+class Node:
+    id: str
+    action: dict                      # tide.action.v0
+    deps: tuple[str, ...] = ()
+    key: str | None = None            # serialisation key: same key never runs concurrently
+    optional: bool = False
+
+Plan = tuple[Node, ...]               # a DAG; validate_plan() rejects cycles/unknown deps
+run_plan(plan, executor, max_parallel=8)   # → PlanReport(results, ok, wall_ms, speedup)
+```
+
+**Rules**
+
+1. A node becomes ready when all its deps have **succeeded and been verified**.
+2. `max_parallel` bounds concurrency (default 8).
+3. `key` is a per-app / per-window actor: nodes sharing a key run **one at a time**, in plan order
+   (AX calls on the same window are not safe concurrently).
+4. A node failure → its dependents are `skipped`; independent branches keep going.
+5. `optional=True` failures do not fail the plan (nice-to-have branches).
+6. Cancellation is an epoch check: a new utterance cancels everything not yet submitted.
+7. `speedup = Σ node elapsed / wall` is recorded — that is the concurrency score.
+
+**The examples that make it feel like Skydive**
+
+* "Open Chrome and Notes and put them side by side":
+  `a: open_app Chrome`, `b: open_app Notes` (parallel) → `c: tile (deps a,b)`.
+  Wall = max(launch) + tile, not sum.
+* "Search YouTube for paper airplanes and open the Wikipedia tab":
+  two chains with different keys → fully parallel.
+* "Fill this form" (name, email, message): reading the labels can be parallel;
+  the **typing** stays serial because it is keyboard input.
+
+**Speculation (the speed cheat, used carefully)**
+
+While you are still speaking, the streaming intent model produces partial hypotheses. We may begin
+only **reversible preparations**: launch/warm an app, pre-fetch a URL, pre-warm the model, snapshot
+the likely target, compute the candidate set, pre-fill nothing. If the hypothesis changes, the
+prep is discarded (epoch bump). Anything with a side effect waits for the committed plan.
+Undoable actions (scroll, focus, open tab) may run speculatively when confidence > threshold and
+the undo ledger has a receipt. **Never** speculative: submit, delete, purchase, send, type-and-enter.
+
+**Cancellation / interruption**
+
+- one generator epoch per utterance. `epoch += 1` → queued nodes are dropped, running nodes are
+  abandoned at the next await point, any UI preview is cleared.
+- the executor never starts an action whose state rev is stale, whose target disappeared, or whose
+  task epoch is old.
+
+---
+
+## 5. The six clocks — how we make it fast instead of hoping
+
+Every action emits a timeline (implemented in [`src/tide/timeline.py`](../src/tide/timeline.py)):
+
+| clock | from → to | budget | how we hit it |
+|---|---|---|---|
+| 1 observation | last required event | < 2 ms warm | ledger delta, no full re-read |
+| 2 transport | planning call | ~0 | in-process; no JSON over sockets |
+| 3 inference | gate / planner | 1–60 ms | L0/L1 fast path; planner only on new job |
+| 4 dispatch | action issued | 1–10 ms | background AX action; never move the cursor |
+| 5 response | app effect | 5–50 ms | event wait, not sleep |
+| 6 feedback | verified + UI | <1 ms | state diff already computed |
+
+**End-to-end budget: p50 ≤ 200 ms last-audible → first visible effect.** We measure every one.
+
+### The speed techniques (ranked by leverage)
+
+1. **Streaming partials → start planning before you finish.** Drift already recognizes during the
+   quiet tail; generalize it: partial hypothesis → speculative prep. Big win: 100–300 ms.
+2. **Adaptive endpointing.** Fixed 200 ms quiet tail is 94% of Drift's 210 ms. Use decoder confidence
+   + prosody: act at 80–120 ms when sure, wait when not. Never clip.
+3. **Event-driven state, not snapshots.** AXObserver + DOM mutation events; dirty subtrees only.
+4. **Background AX actions.** `AXUIElementPerformAction` instead of moving the cursor — faster, no
+   pointer war. Use event coordinate clicks only where AX cannot.
+5. **DAG parallelism.** Independent work runs at once; wall time is depth, not length.
+6. **Speculative prep / reversible speculation** (section 4).
+7. **Cascades + early exit.** Don't call a planner for "click the first video" — L1 gate wins in 20 ms.
+8. **Cache the world.** Snapshot cache keyed by rev; wait on events; never poll.
+9. **Stream the plan.** As soon as the planner has produced the first complete node, submit it.
+10. **Model tricks:** constrained JSON decoding, tiny vocab (our candidate labels), prefix cache,
+    draft models, quantised MLX, model stays warm, unload only the big planner under pressure.
+11. **Batch AX queries** (one round trip for many attributes) and drop duplicate elements.
+12. **Latency isolation:** audio thread never blocked; planner off the critical path; a watchdog
+    emits a visible "still working" at 150 ms.
+
+### The anti-speed traps
+- fixed sleeps everywhere; polling loops; "settle = 500 ms"; re-reading the full tree each step;
+- a planner in the hot path for simple actions; sequential side-effect chains;
+- fake "parallel" that shares one lock; waiting for a slow verifier before acknowledging;
+- over-reported numbers: time from call, not from the last audible sample.
+
+---
+
+## 6. The model team (and what we train)
+
+| member | job | size | when |
+|---|---|---|---|
+| streaming intent model | partial transcript → top-k intents + confidence | 0.1–0.3B | always while talking |
+| **gate** | score the state-derived candidate set; pick/abstain | 0.1–0.5B (v0 = 3.7 KB) | every decision |
+| **planner** | new job → **action DAG** (+ deps, expectations) | 1.5–4B SFT | only when gate can't |
+| verifier | did the state change match intent? a second opinion | 0.1–0.3B | after every action |
+| world model | predict next state / undo consequences | 1–2B | lookahead (later) |
+| ear / full duplex | audio + state share one context | adapter | later |
+
+**Training data is the ledger**: every node → before/after rev, action, verified, latency,
+user correction. D0/D1 the same format. The gate experiment already showed the point:
+state context 45% → 95% on D0; 60% LOO on 45 real Chromium steps vs 57.8% d1-2B zero-shot.
+
+**What we still do not have:** a real planner that emits DAGs, a streaming intent model, a
+verifier model, any long-horizon data. That is the next months' work.
+
+---
+
+## 7. Safety at speed
+
+- **Risk classes** on every node: `read` · `reversible` · `destructive` (send/post/delete/buy/quit).
+  `destructive` requires explicit user confirmation and is never speculative.
+- **Revision guard** at dispatch; **target revalidate** by id; **secure fields** are inert.
+- **Loop guard**: if state hash did not move after an action, do not repeat it.
+- **Undo ledger**: every edit and layout carries a receipt → "undo that", "what did you do?"
+- **Kill**: Esc Esc — cancels epoch, clears queue; moving the physical mouse pauses any running
+  pointer work; the Stop control is always one click.
+- **Typing never submits.** Press Enter is a separate node.
+- Never guess: confidence under threshold → ask (or point).
+
+---
+
+## 8. The new scoreboard (TideBench V2)
+
+Keep: tb-web (30), tb-mac, tb-adv, tb-voice. **Add: tb-parallel.**
+
+**tb-parallel** (new, 20 tasks): each task contains 2–4 independent sub-goals, e.g.
+"open Notes and Chrome, move Chrome left and Notes right, and type hello in Notes",
+"search A in Chrome and B in Safari".
+Measure: **wall ms**, sequential-plan baseline ms, **speedup**, verified success.
+
+Every result row: `suite · policy · success% · time-to-first-effect p50/p90 · time-to-complete
+p50/p90 · ops/sec · parallel speedup · wrong-action% · recovery% · local% · $/task · rev`.
+
+A launch claim is only valid if produced by `tide bench run` and reproducible from a clean clone.
+
+---
+
+## 9. The build plan
+
+### Sprint 1 — the bones (this round + next)
+- [x] V2 doc (this file)
+- [x] `tide.timeline` — six clocks (JSONL)
+- [x] `tide.schedule` — DAG scheduler with deps, keys, optional, cancellation, speedup
+- [ ] `tide.ledger` — rev, snapshot, delta, wait_for on TideSim (the Mac version after)
+- [ ] tb-parallel task spec (TideSim first; then Chromium)
+
+### Sprint 2 — real events (week 1–2)
+- `tide.mac.observer`: AXObserver + NSWorkspace notifications → the ledger; fallback poll 100 ms.
+- DOM bridge: MutationObserver + navigation events → ledger.
+- snapshot cost benchmark: cold vs warm; target <2 ms warm on a 500-node tree.
+- "delta" format frozen in PROTOCOL.md.
+
+### Sprint 3 — the parallel executor on a real browser (week 2–3)
+- Playwright keeps a real DOM; two chains truly in parallel (two pages / two contexts).
+- tb-parallel v0.1 (20 tasks) → measure wall/sequential speedup (target ≥2×).
+- cancel / stale-rev tests; loop guard; speculator prep-only.
+
+### Sprint 4 — the model team (week 3–5)
+- streaming intent (partial transcripts) — starts with a small classifier on ASR partials.
+- gate v1: candidate recall on paraphrase; features from ledger deltas.
+- planner SFT: emits `{"nodes":[{id,op,args,deps,key,expect}], "confidence":…}` —
+  constrained JSON, trained on generated + ledger data.
+- verifier model + expected-diff check.
+
+### Sprint 5 — full duplex + polish (week 5–7)
+- audio encoder/adapter; barge-in; streaming output; interruption.
+- speculation with undo receipts.
+- publish: TideBench V2 results, demo video, "how it works" blog.
+
+### Standing rules
+- **Every Friday ship a number.** No number = no week.
+- **Any claim needs a locked suite + raw CSV.**
+- Prefer deleting a layer to adding one.
+
+---
+
+## 10. What to borrow from whom (from the Reddit threads)
+
+| source | take | skip |
+|---|---|---|
+| **Freefall** | change-gated capture, six clocks, dual planner/decision, stream plan → execute first line early, background AX, double-Esc kill | cloud-only assumptions, Python/WS overhead |
+| **OpenSky** | realtime bidirectional audio/video UX, cross-platform shell | tiny local VLM pixel grounding (1/7) |
+| **iCode Dive** | journal/replay, policy engine (dry-run/review/auto), confirm pill | its coding-agent bridge is not our core |
+| **DeskDive** | one small binary, MCP surface, cursor takeover, confirmations | pure pixel grounding |
+| **LocalDive** | one-token logprob decisions, Show-me vs Do, zero egress | 1–4 s per visual step |
+| **RAMVISION** | ledger: hashes, process lifecycle, causal events, "did my action work", help-discoverable schema | the 27B model in the hot path |
+| **the 8B duplex guy** | decision-model action heads; audio+vision duplex | trying to out-train him |
+| **Drift** | the verified local action layer, the test philosophy, 210 ms synthetic result | more rule phrases |
+| **your OpenJev** | 2500→200 ms: the decision gate is the speed layer | a bad base model |
+
+---
+
+## 11. What would make us wrong
+
+- **Parallel actions conflict** → per-key serialization, verify between edges, rollback ledger.
+- **State is stale/missing** → revision guard; fall back to a fresh read; never guess.
+- **Event storm** → coalesce, debounce, prioritise own-cause events; snapshot on demand.
+- **Speculation side effects** → only reversible prep; epoch cancel; user sees what happened.
+- **Latency regression** → CI budget on the six clocks; alert when p50 > 200 ms.
+- **Safety** → adversarial suite; destructive always confirm; kill switch; no auto-submit.
+- **Overclaim** → if it wasn't measured by the locked bench, it doesn't exist.
+
+---
+
+## 12. Definition of "Skydive-class" we can defend
+
+1. `tide bench run --suite tb-full` → **#1** on a public leaderboard for a local Mac controller.
+2. p50 **≤200 ms** end-of-speech → **verified first effect**, with timeline traces.
+3. Composite tasks: **≥3× wall speedup** over serial, verified.
+4. Handles a **multi-step, cross-app** job end-to-end (the "open Chrome and Notes + side-by-side" test).
+5. Interrupt → cancel in <100 ms. Recovery from a failed node. Undo.
+6. Fully local, 18 GB Mac, every artifact open.
+7. Someone else reproduces the number in 5 minutes.

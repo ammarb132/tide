@@ -3,7 +3,7 @@
 **Public repo:** https://github.com/ammarb132/tide (pushed; CI: unit tests workflow).
 **Live links:** [README](../README.md) · [benchmark](../bench/web/README.md) · [plan](../docs/MASTER_PLAN.md)
 
-**Phase:** P0 done · P1 in progress (TideBench-Web v0.1) · D0 dataset generated.
+**Phase:** P0–P1 + V2 foundations. **Read [docs/V2_FULL_CONTROL.md](docs/V2_FULL_CONTROL.md) first** — it supersedes the narrow gate framing: ledger, DAG scheduler, streaming intent, six clocks, TideBench V2.
 
 ## Landed
 
@@ -21,7 +21,9 @@
 - **First learned model `tide-gate-v0`** (numpy softmax over instruction+state tokens): val 21/22 = 95.45%; instruction-only ablation 10/22 = 45.45%; closed-loop val 14/14. Card: models/tide-gate-v0/MODEL_CARD.md.
 - **`tide-gate-web-v0`** (candidate scorer on 30 TideBench-Web Chromium tasks): LOO 27/45 = 60.0% step acc, 16/30 tasks fully correct; coverage 45/45; baselines 28.9%/15.6%. Card: models/tide-gate-web-v0/MODEL_CARD.md.
 - **Prompt-only baseline**: Liquid d1-2B MLX 4-bit choice API over the same 45 steps/candidates → 26/45 = 57.8%, 14/30 tasks. (`bench/web/baseline_d1.py`, `bench/web/out/d1-baseline.json`). Gate 60% ≈ d1 57.8% — tiny data.
-- Tests: **52** — all pass with numpy in the Ghosthand venv; plain python3: 46 pass + 6 numpy skips under the Ghosthand venv (with PyObjC); plain python3 runs 39 + 1 skip (`PYTHONPATH=src python3 -m unittest discover -s tests`).
+- **V2**: docs/V2_FULL_CONTROL.md; `tide.schedule` DAG scheduler (deps, per-app keys, optional, cancellation, speedup) + `tide.timeline` six clocks; demo: 2 launches+tile 1.81× speedup; +12 tests.
+- **Prompt-only baseline** d1-2B: 26/45=57.8% vs gate-web LOO 60.0%.
+- Tests: **64** — all pass with numpy in the Ghosthand venv; plain python3: 58 pass + 6 skips under the Ghosthand venv (with PyObjC); plain python3 runs 39 + 1 skip (`PYTHONPATH=src python3 -m unittest discover -s tests`).
 
 ## Open issues / next (in order)
 

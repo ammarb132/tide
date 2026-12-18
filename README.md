@@ -2,8 +2,7 @@
 
 **An open, state-first computer-control protocol, benchmark and model family.**
 
-> **Status: Phase 0 (scaffold).** Working protocol + deterministic simulator + seed runner + tests.
-> The real macOS adapter, browser benchmark, dataset and models come next (see the plan).
+> **Status: Phase 0–1 + V2 foundations.** Working protocol, simulator, TideBench-Web v0.1 (30 tasks), tide-d0 dataset, tide-gate v0 + tide-gate-web v0, d1-2B baseline, read-only macOS state, and the V2 concurrency layer (scheduler + six-clock timeline).
 
 Tide is the answer to one question: *can a small, local model reliably do what you ask on your Mac,
 prove it happened, and feel instant — without a screenshot, a cloud call, or a chat reply?*
@@ -14,7 +13,7 @@ It is not another harness around someone else's model. It is a bet on three thin
 2. **A cascade beats a monolith**: a tiny gate picks among candidates in <100 ms; a small trained planner handles the rest; a frontier model is a last resort.
 3. **The verifier is the data engine**: before-hash → action → after-hash → *verified*. Verified outcomes are free labels; corrections are preference pairs.
 
-Read: [the master plan](docs/MASTER_PLAN.md) · [the protocol](docs/PROTOCOL.md)
+Read: **[V2 full-control plan](docs/V2_FULL_CONTROL.md)** · [the master plan](docs/MASTER_PLAN.md) · [the protocol](docs/PROTOCOL.md)
 
 ---
 
@@ -71,6 +70,10 @@ It needs only the Python standard library. No API keys, no network, no screensho
 | `models/tide-gate-web-v0/` | weights (3.7 KB), LOO metrics, model card |
 | `tests/` | protocol, simulator, runner, generator, ... tests — stdlib `unittest` only |
 | `examples/demo.py` | runs the seed suite and prints a trace |
+| `docs/V2_FULL_CONTROL.md` | **the Skydive-class game plan**: ledger, DAG scheduler, streaming, six clocks |
+| `src/tide/schedule.py` | parallel DAG executor: deps, per-app keys, optional, cancellation, speedup |
+| `src/tide/timeline.py` | six-clock monotonic timeline (JSONL) for latency claims |
+| `examples/schedule_demo.py` | 2 launches + tile → 1.81× wall speedup over serial |
 
 ### TideBench-Web v0.1 — the harness sanity check
 
