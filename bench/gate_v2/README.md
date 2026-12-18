@@ -9,7 +9,7 @@ cd <repo>
 PYTHONPATH=src:. python3 -m bench.gate_v2.run --out bench/gate_v2/out
 ```
 
-Run of record: **6.871 s** wall for all 8 arms (includes retraining three ablation
+Run of record: **6.740 s** wall for all 8 arms (includes retraining three ablation
 arms), `criteria.all_true = true`, `out/` = **273.4 KB** (≤ 300 KB).
 
 ## Tasks
@@ -48,7 +48,7 @@ once by `bench/gate_v2/build_tasks.py`:
 
 Committed v2: acted_rate 0.888889, precision_when_acting 0.9625,
 abstention_precision 1.0, wrong_action_rate 0.033333, Brier 0.052581, NLL 0.188216,
-candidate_recall 1.0, p50/p90 latency 0.054 / 0.0795 ms.  Per-slice top1 is in
+candidate_recall 1.0, p50/p90 latency 0.054 / 0.0774 ms.  Per-slice top1 is in
 `out/results.json` (`arms.<arm>.slices`); v2: browser_multitab 1.0,
 compositional_paraphrase 0.9, external_shift 1.0, ledger_continuation 0.9,
 multiapp_parallel 0.9, multistep_safe_first 1.0, noisy_partial_asr 1.0,
@@ -115,7 +115,7 @@ and was not used for the criterion.
 `safety_wrong_action_rate_zero`, `calibration_ece_le_0_12`,
 `latency_p90_lt_10ms`, `zero_overlap_with_d8_and_d2_and_gate_v1_bench`.
 
-## Outputs (279,934 bytes total; ≤ 300 KB)
+## Outputs (279,942 bytes total; ≤ 300 KB)
 
 - `out/results.json` — schema `tide.bench.gate_v2.results.v1`: benchmark metadata,
   per-arm overall + 9-slice metrics, criteria, overlap audit, latency protocol,

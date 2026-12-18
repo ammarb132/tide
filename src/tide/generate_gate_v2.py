@@ -2155,7 +2155,7 @@ replay with `ok=True, verified=True`.
 | --- | ---: | ---: | ---: | ---: |
 """ + "".join(
         f"| `{s}` | {len(split_sets[s])} | "
-        + " | ".join(str(sum(c.get(w, 0) for c in slice_counts[s].values()) for w in WORLDS))
+        + " | ".join(str(sum(c.get(w, 0) for c in slice_counts[s].values())) for w in WORLDS)
         + " |\n"
         for s in SPLITS
     ) + f"""
@@ -2206,10 +2206,17 @@ on the fly from `models/tide-world-v0` during training/evaluation.
 
     # final hashes after CARD/meta writes
     meta["sizes"]["card_bytes"] = (out / "CARD.md").stat().st_size
-    meta["sizes"]["meta_bytes"] = len(json.dumps(meta, sort_keys=True).encode()) + 1
-    (out / "meta.json").write_text(
-        json.dumps(meta, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n",
-        encoding="utf-8")
+    # meta_bytes is the final serialized file length, including the size field
+    # itself, so iterate to a fixed point before writing the compact JSON.
+    for _ in range(8):
+        meta_text = json.dumps(meta, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
+        meta_size = len(meta_text.encode("utf-8"))
+        if meta["sizes"].get("meta_bytes") == meta_size:
+            break
+        meta["sizes"]["meta_bytes"] = meta_size
+    else:
+        raise AssertionError("meta_bytes did not converge")
+    (out / "meta.json").write_text(meta_text, encoding="utf-8")
     return meta
 
 

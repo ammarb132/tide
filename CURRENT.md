@@ -28,7 +28,7 @@ round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.
   (BrowserWorld tab scoping, tab-prefixed ids, `_safe_control_v2`, no browser undo),
   `candidate_features_v2` (namespaces plus strippable `ledger:*` / `world_dyn:*`).
 - **`src/tide/generate_gate_v2.py` → `data/d8_gate_v2/`**: 384 steps (240 train / 72 val /
-  72 test_heldout), 9 slices × 3 worlds, 41-state compact state pool, 272.8 KB,
+  72 test_heldout), 9 slices × 3 worlds, 41-state compact state pool, 271.9 KB,
   zero-leakage audit, 100% gold in `candidate_actions_v2`, byte-identical regeneration.
 - **`models/tide-gate-v2/`**: weights.json 22,339 bytes (829 features, sha256
   `4f0dca53…7d1e6a`), temperature 0.9333, min_prob 0.0, min_margin 0.0; metrics.json;
@@ -36,8 +36,8 @@ round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.
   0.944444, test_heldout top1 0.944444, safety wrong 0.0 both.
 - **`bench/gate_v2/` — locked `tb-gate-v2.0`**: 90 held-out steps (9 slices × 10; worlds
   30/30/30; zero overlap with d8/d2/d0/bench-gate), 8 arms, all 13 criteria true, out
-  273.4 KB, 6.871 s: **tide-gate-v2 top1 0.955556, closed-loop 0.988889, safety wrong
-  0.0, ECE 0.054956, p50/p90 0.054/0.0795 ms**; v1 0.577778 / 0.533333; v0 0.211111;
+  273.4 KB, 6.740 s: **tide-gate-v2 top1 0.955556, closed-loop 0.988889, safety wrong
+  0.0, ECE 0.054956, p50/p90 0.054/0.0774 ms**; v1 0.577778 / 0.533333; v0 0.211111;
   lexical 0.544444; state-heuristic 0.444444; surface-only 0.888889; no-ledger 0.933333
   (ledger slices 0.85 vs v2 0.95); no-world 0.9 (world slices 0.9 vs v2 0.966667).
   Latency = best-case compute-latency estimator (process_time_ns, GC paused, 1 warm-up,
@@ -51,8 +51,8 @@ round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.
   dry-run default and no-built-in-TTS all dominate `gate_v2`.
 - **Demo / Makefile / tests**: `examples/gate_v2_demo.py` (6 scenarios / 8 cases:
   v2 8/8, v1 3/8, unsafe_dispatches 0, all_passed true); Makefile `dataset-gate-v2`,
-  `train-gate-v2`, `bench-gate-v2`, `gate-v2-demo`; `tests/test_gate_v2.py` 45 tests,
-  0 skips; full suite **752 OK, 17 skipped**.
+  `train-gate-v2`, `bench-gate-v2`, `gate-v2-demo`; `tests/test_gate_v2.py` 46 tests,
+  0 skips; full suite **753 OK, 17 skipped**.
 - **Docs**: PROTOCOL §6.11; `bench/gate_v2/README.md`; README/CURRENT/V2 doc.
 
 **Honest limits:** tiny pure-stdlib sparse linear feature gate (829 features) — **not**

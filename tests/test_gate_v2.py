@@ -385,6 +385,48 @@ class DatasetV2Tests(unittest.TestCase):
             self.assertEqual(json.loads((out / "meta.json").read_text(encoding="utf-8")),
                              self.meta)
 
+    def test_card_is_deterministic_and_has_true_world_counts(self):
+        from tide.generate_gate_v2 import write_dataset
+
+        card = (DATA / "CARD.md").read_text(encoding="utf-8")
+        self.assertNotIn("<generator object", card)
+        self.assertNotIn(" at 0x", card)
+        self.assertNotRegex(card, r"0x[0-9a-fA-F]{6,}")
+        self.assertIn("| Split | Steps | TideSim | MultiAppWorld | BrowserWorld |", card)
+        for row in (
+            "| `train` | 240 | 80 | 80 | 80 |",
+            "| `val` | 72 | 27 | 27 | 18 |",
+            "| `test_heldout` | 72 | 18 | 27 | 27 |",
+        ):
+            self.assertIn(row, card)
+        for split, expected in (
+            ("train", (80, 80, 80)),
+            ("val", (27, 27, 18)),
+            ("test_heldout", (18, 27, 27)),
+        ):
+            cell = self.meta["slice_world_counts"][split]
+            actual = tuple(sum(int(c.get(w, 0)) for c in cell.values())
+                           for w in ("TideSim", "MultiAppWorld", "BrowserWorld"))
+            self.assertEqual(actual, expected, split)
+
+        sizes = self.meta["sizes"]
+        self.assertEqual(sizes["card_bytes"], len((DATA / "CARD.md").read_bytes()))
+        self.assertEqual(sizes["meta_bytes"], len((DATA / "meta.json").read_bytes()))
+
+        # Different output-path lengths must not leak into CARD.md/meta.json.
+        with tempfile.TemporaryDirectory() as td:
+            outs = (
+                pathlib.Path(td) / "a",
+                pathlib.Path(td) / ("deep_" * 12) / "d8_gate_v2",
+            )
+            for out in outs:
+                write_dataset(out, seed=0)
+                for name in ("CARD.md", "meta.json", "examples.jsonl", "states.jsonl"):
+                    self.assertEqual((out / name).read_bytes(),
+                                     (DATA / name).read_bytes(), name)
+                self.assertEqual(json.loads((out / "meta.json").read_text(encoding="utf-8")),
+                                 self.meta)
+
 
 class ModelV2Tests(unittest.TestCase):
     @classmethod

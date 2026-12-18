@@ -19,9 +19,9 @@ replay with `ok=True, verified=True`.
 
 | Split | Steps | TideSim | MultiAppWorld | BrowserWorld |
 | --- | ---: | ---: | ---: | ---: |
-| `train` | 240 | < | g | e | n | e | r | a | t | o | r |   | o | b | j | e | c | t |   | w | r | i | t | e | _ | d | a | t | a | s | e | t | . | < | l | o | c | a | l | s | > | . | < | g | e | n | e | x | p | r | > | . | < | g | e | n | e | x | p | r | > |   | a | t |   | 0 | x | 1 | 0 | 6 | 5 | a | 4 | 9 | 4 | 0 | > |
-| `val` | 72 | < | g | e | n | e | r | a | t | o | r |   | o | b | j | e | c | t |   | w | r | i | t | e | _ | d | a | t | a | s | e | t | . | < | l | o | c | a | l | s | > | . | < | g | e | n | e | x | p | r | > | . | < | g | e | n | e | x | p | r | > |   | a | t |   | 0 | x | 1 | 0 | 6 | 5 | a | 4 | 9 | 4 | 0 | > |
-| `test_heldout` | 72 | < | g | e | n | e | r | a | t | o | r |   | o | b | j | e | c | t |   | w | r | i | t | e | _ | d | a | t | a | s | e | t | . | < | l | o | c | a | l | s | > | . | < | g | e | n | e | x | p | r | > | . | < | g | e | n | e | x | p | r | > |   | a | t |   | 0 | x | 1 | 0 | 6 | 5 | a | 4 | 9 | 4 | 0 | > |
+| `train` | 240 | 80 | 80 | 80 |
+| `val` | 72 | 27 | 27 | 18 |
+| `test_heldout` | 72 | 18 | 27 | 27 |
 
 ## Files
 
