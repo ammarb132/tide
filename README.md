@@ -66,6 +66,9 @@ It needs only the Python standard library. No API keys, no network, no screensho
 | `data/d0/` | **tide-d0** dataset card + 68 tasks / 102 examples (synthetic, seed 0) |
 | `src/tide/gate.py` | **tide-gate-v0**: the first learned baseline (state-aware bag-of-words softmax) |
 | `models/tide-gate-v0/` | weights (11 KB), metrics, model card |
+| `src/tide/candidates.py` | candidate action generator + features (state → candidate list) |
+| `src/tide/candidate_gate.py` | **tide-gate-web-v0**: logistic candidate scorer on real Chromium traces |
+| `models/tide-gate-web-v0/` | weights (3.7 KB), LOO metrics, model card |
 | `tests/` | protocol, simulator, runner, generator, ... tests — stdlib `unittest` only |
 | `examples/demo.py` | runs the seed suite and prints a trace |
 
@@ -98,6 +101,14 @@ last op, element ids/labels). Trained on D0's 80 train examples with numpy.
 
 This is a pipeline smoke-test on a tiny synthetic set — not a real benchmark claim.
 The point: state context is what turns 45% into 95%. See `models/tide-gate-v0/MODEL_CARD.md`.
+
+### First candidate gate on Chromium state: tide-gate-web-v0
+
+Generates ~14 candidates per step from the live state (clicks, type text, Enter, scroll, ask, done),
+then scores them with a 3.7 KB logistic model. Evaluated leave-one-task-out over the 30
+TideBench-Web tasks (45 steps): **27/45 steps = 60.0%**, **16/30 tasks fully correct**;
+max-word-overlap baseline 28.9%, first-candidate 15.6%. Candidate coverage 45/45.
+Again: tiny template suite, not a real-world claim. See `models/tide-gate-web-v0/MODEL_CARD.md`.
 
 ### Read-only macOS state (P2 seed)
 

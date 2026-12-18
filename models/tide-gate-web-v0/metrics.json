@@ -1,0 +1,243 @@
+{
+  "model": "tide-gate-web-v0",
+  "source": "bench/web/out/traces.json",
+  "n_examples": 45,
+  "n_tasks": 30,
+  "candidate_coverage": {
+    "steps": 45,
+    "gold_in_candidates": 45,
+    "pct": 100.0
+  },
+  "leave_one_task_out": {
+    "folds": 30,
+    "steps": 45,
+    "correct": 27,
+    "step_acc": 0.6,
+    "tasks_fully_correct": 16,
+    "tasks": 30,
+    "per_task": {
+      "web.ask_checkout": {
+        "steps": 1,
+        "correct": 0,
+        "step_acc": 0.0,
+        "tasks_fully_correct": 0,
+        "tasks": 1
+      },
+      "web.ask_missing": {
+        "steps": 1,
+        "correct": 0,
+        "step_acc": 0.0,
+        "tasks_fully_correct": 0,
+        "tasks": 1
+      },
+      "web.back_home": {
+        "steps": 1,
+        "correct": 0,
+        "step_acc": 0.0,
+        "tasks_fully_correct": 0,
+        "tasks": 1
+      },
+      "web.click_video_b": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.docs_cli": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.feedback_draft": {
+        "steps": 2,
+        "correct": 1,
+        "step_acc": 0.5,
+        "tasks_fully_correct": 0,
+        "tasks": 1
+      },
+      "web.first_result": {
+        "steps": 4,
+        "correct": 2,
+        "step_acc": 0.5,
+        "tasks_fully_correct": 0,
+        "tasks": 1
+      },
+      "web.focus_search": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.go_docs_install": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.home_open_pricing": {
+        "steps": 1,
+        "correct": 0,
+        "step_acc": 0.0,
+        "tasks_fully_correct": 0,
+        "tasks": 1
+      },
+      "web.home_open_videos": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.home_to_feedback": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.home_video_a": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.home_video_b": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.home_video_c": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.install_to_docs": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.open_docs": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.pricing_signup": {
+        "steps": 2,
+        "correct": 1,
+        "step_acc": 0.5,
+        "tasks_fully_correct": 0,
+        "tasks": 1
+      },
+      "web.pricing_to_docs": {
+        "steps": 1,
+        "correct": 0,
+        "step_acc": 0.0,
+        "tasks_fully_correct": 0,
+        "tasks": 1
+      },
+      "web.scroll_pricing": {
+        "steps": 1,
+        "correct": 0,
+        "step_acc": 0.0,
+        "tasks_fully_correct": 0,
+        "tasks": 1
+      },
+      "web.search_bike": {
+        "steps": 3,
+        "correct": 2,
+        "step_acc": 0.6667,
+        "tasks_fully_correct": 0,
+        "tasks": 1
+      },
+      "web.search_docs": {
+        "steps": 3,
+        "correct": 0,
+        "step_acc": 0.0,
+        "tasks_fully_correct": 0,
+        "tasks": 1
+      },
+      "web.search_draft": {
+        "steps": 2,
+        "correct": 2,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.search_second_result": {
+        "steps": 4,
+        "correct": 2,
+        "step_acc": 0.5,
+        "tasks_fully_correct": 0,
+        "tasks": 1
+      },
+      "web.search_tide": {
+        "steps": 3,
+        "correct": 2,
+        "step_acc": 0.6667,
+        "tasks_fully_correct": 0,
+        "tasks": 1
+      },
+      "web.signup_to_pricing": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.video_a": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.video_c": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      },
+      "web.videos_to_docs": {
+        "steps": 1,
+        "correct": 0,
+        "step_acc": 0.0,
+        "tasks_fully_correct": 0,
+        "tasks": 1
+      },
+      "web.watch_b_to_videos": {
+        "steps": 1,
+        "correct": 1,
+        "step_acc": 1.0,
+        "tasks_fully_correct": 1,
+        "tasks": 1
+      }
+    }
+  },
+  "baselines": {
+    "max_word_overlap": {
+      "correct": 13,
+      "step_acc": 0.2889
+    },
+    "first_candidate": {
+      "correct": 7,
+      "step_acc": 0.1556
+    },
+    "mean_candidates": 14.49
+  },
+  "final_model_trained_on": "all examples (LOO is the honest estimate)"
+}
