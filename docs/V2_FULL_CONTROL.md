@@ -304,6 +304,7 @@ d1_dag val 94.44%, zero-shot tb-parallel 20/20). See [CURRENT.md](../CURRENT.md)
 - DOM bridge: MutationObserver + navigation events → ledger.
 - snapshot cost benchmark: cold vs warm; target <2 ms warm on a 500-node tree.
 - [x] "delta" format frozen in PROTOCOL.md (`tide.delta.v0` / `tide.event.v0`, §5).
+- [x] `tide.drift_engine` — action bridge to the real Drift engine (`EverydayActions.execute`); dry-run by default, live path verifies via read-only AX read-back; 22 stdlib tests + 4 Drift contract tests (no live dispatch exercised yet).
 
 ### Sprint 3 — the parallel executor on a real browser (week 2–3)
 - Playwright keeps a real DOM; two chains truly in parallel (two pages / two contexts).

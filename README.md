@@ -82,6 +82,7 @@ It needs only the Python standard library. No API keys, no network, no screensho
 | `data/d1_dag/` | dataset: `tasks.jsonl`, `examples.jsonl`, `sft_messages.jsonl`, `meta.json`, `CARD.md` (144/36 train/val) |
 | `src/tide/planner.py` | **tide-plan-v0**: stdlib-only learned multi-label planner (classifier → argument extractor → DAG composer) |
 | `models/tide-plan-v0/` | weights (120 KB), metrics, model card |
+| `src/tide/drift_engine.py` | **Tide ⇄ Drift bridge**: maps `tide.action.v0` → Drift `Decision`s; dry-run by default; read-back-verified live path |
 
 ### V2 full-control milestone (2026-12-17): evented ledger → executor → tb-parallel → tide-plan-v0
 
@@ -117,11 +118,57 @@ It needs only the Python standard library. No API keys, no network, no screensho
   DAG composer. Held-out d1_dag val **34/36 = 94.44%** closed-loop success, 100% valid
   DAGs; zero-shot tb-parallel **20/20**, 1.99× vs serial-heuristic on val. `make train-planner`.
 - Ledger stays backward compatible with TideSim: all 73 earlier tests remain green;
-  the stdlib suite is now **142 tests** (`PYTHONPATH=src python3 -m unittest discover -s tests`).
+  the stdlib suite is now **168 tests** (`PYTHONPATH=src python3 -m unittest discover -s tests`).
 
 ```bash
 make dataset-dag && make train-planner && make bench-parallel
 ```
+
+### Tide ⇄ Drift engine bridge (2026-12-17)
+
+Tide now has a real-action seam: [`src/tide/drift_engine.py`](src/tide/drift_engine.py) maps
+Tide's action protocol to the local Drift engine (`desktop.actions.EverydayActions.execute(Decision)`)
+and only marks an outcome verified when a read-only AX read-back proves it.
+
+| Tide action | Drift decision |
+|---|---|
+| `open_app` | `launch_app` `<app>` |
+| `focus_window` (app only) | `focus_app` `<app>` |
+| `set_window` | `window_mgmt` (`left`/`right`/`top_left`/…/`maximize`/`center`) |
+| `type` | `keystroke` `type:<text>` (with `element_id`: target click first) |
+| `press` | `keystroke` `enter`/`esc`/`tab`/`space`/`backspace` |
+| `scroll` | `scroll` `<direction>|<count>` |
+| `undo` | `keystroke` `undo` |
+| `click` | `target` `click|<kind>|<label>` (role → kind, label from current state) |
+| `ask` | refused (not executable) |
+
+- **Safe by default:** `DriftEngine()` is dry-run; `live=True` is required to send input.
+  Unsupported/ambiguous actions are refused, never approximated. Live calls are serialised
+  (one Drift engine has mutable controller state) and refused if state cannot be read before acting.
+- **Verified:** after Drift reports success, `tide.mac.app_snapshot` is read again; the node is
+  `verified` only if the snapshot digest changed or the caller's `expect` predicate holds.
+  Drift's success flag alone is never enough.
+- **Callable from the DAG scheduler:** `run_plan(plan, engine.execute, max_parallel=4)`.
+- **Tests:** 22 stdlib tests (`tests/test_drift_engine.py`) + 4 contract tests
+  (`tests/test_drift_contract.py`) run in the Ghosthand venv with `TIDE_DRIFT_SOURCE=../drift`.
+
+```bash
+# map an action (pure, sends nothing)
+PYTHONPATH=src python3 -m tide.drift_engine --map '{"op":"set_window","where":"left"}'
+# can this interpreter import the Drift engine? (sends nothing)
+PYTHONPATH=src ~/'Library/Application Support/Ghosthand/.venv/bin/python' -m tide.drift_engine --check --source ../drift
+```
+
+```python
+from tide import DriftEngine, run_plan
+with DriftEngine(live=True, source="../drift") as engine:
+    out = engine.execute({"op": "open_app", "app": "notes"}, expect={"eq": ["app", "Notes"]})
+    print(out.ok, out.verified, out.effect)
+```
+
+**Not yet exercised live.** This round verified the bridge by unit tests, a Drift contract test
+(imports/introspection only) and constructing Drift's `EverydayActions` on its loop without calling
+`execute`. Sending real input should first be tried on a scratch document.
 
 ### TideBench-Web v0.1 — the harness sanity check
 

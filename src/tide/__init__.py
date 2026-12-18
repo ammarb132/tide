@@ -31,6 +31,15 @@ from .executor import LedgerExecutor, run_plan_on_ledger
 
 __version__ = "0.0.1"
 
+
+def __getattr__(name: str):
+    """Lazily expose the Drift bridge (keeps `python -m tide.drift_engine` quiet)."""
+    if name in ("DriftEngine", "map_action"):
+        from . import drift_engine
+
+        return getattr(drift_engine, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 __all__ = [
     "ACTION_SCHEMA",
     "SCHEMA",
@@ -61,5 +70,7 @@ __all__ = [
     "Clock",
     "LedgerExecutor",
     "run_plan_on_ledger",
+    "DriftEngine",
+    "map_action",
     "__version__",
 ]

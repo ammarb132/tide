@@ -5,7 +5,27 @@
 
 **Phase:** P0–P1 + the V2 full-control milestone — evented multi-surface ledger,
 ledger-backed DAG executor, locked `tb-parallel-v0.1`, verified `tide-d1-dag-v0`,
-and the first learned DAG planner `tide-plan-v0`.
+the first learned DAG planner `tide-plan-v0`, and the Tide ⇄ Drift engine bridge.
+
+## Tide ⇄ Drift engine bridge (2026-12-17)
+
+- **`tide.drift_engine`** — Tide → Drift seam. `map_action(action, state=None)` (pure,
+  stdlib) maps `tide.action.v0` to Drift `Decision` calls (`launch_app`, `focus_app`,
+  `window_mgmt`, `keystroke`, `scroll`, `target`); `DriftEngine(live=False)` is a dry run
+  that sends nothing; `live=True` runs Drift's `EverydayActions.execute` on a private
+  event-loop thread, serialises calls, reads the AX snapshot before and after, and marks
+  `verified` only when the digest changed or the caller's `expect` predicate holds.
+  `ask`, unmapped keys/roles, disabled/secure elements and labels containing `|` are
+  refused, never approximated. Exported as `tide.DriftEngine`, `tide.map_action`.
+- CLI: `python -m tide.drift_engine --map '<json action>'` (pure) and `--check --source ../drift`
+  (imports Drift's engine; sends nothing).
+- Tests: +22 stdlib `tests/test_drift_engine.py` and +4 contract tests
+  `tests/test_drift_contract.py` (Ghosthand venv + `TIDE_DRIFT_SOURCE=../drift`; import /
+  introspection only). Suite: **168 tests** — plain `python3`: OK (10 skipped without
+  numpy/PyObjC/Drift); Ghosthand venv + `TIDE_DRIFT_SOURCE=../drift`: **OK, 0 skipped**.
+- Verified in the Ghosthand venv: `probe()` imports `EverydayActions` + `Decision`, and
+  `DriftTransport` constructs the real engine on its loop and closes cleanly.
+  **No live input was dispatched** — the bridge has not been exercised against the real desktop yet.
 
 ## Landed this milestone
 
@@ -46,8 +66,8 @@ and the first learned DAG planner `tide-plan-v0`.
   → clause-scoped argument extractor → DAG composer; `serial_heuristic_plan` baseline.
   Held-out d1_dag val **34/36 = 94.44%** closed-loop, 100% valid DAGs; zero-shot
   tb-parallel **20/20**; val speedup vs serial-heuristic 1.99×.
-- **Tests: 142 stdlib tests, 6 skipped** (5 numpy-gated gate tests + 1 PyObjC-gated macOS)
-  — `PYTHONPATH=src python3 -m unittest discover -s tests -v` → OK.
+- **Tests: 168** (the V2 milestone ended at 142) — plain `python3` skips 5 numpy-gated,
+  1 PyObjC-gated and 4 Drift-contract tests; Ghosthand venv + Drift on `PYTHONPATH` runs all 168 OK.
 - **Makefile** — `dataset-dag`, `train-planner`, `bench-parallel`.
 - Docs updated: README, PROTOCOL (§5 events/deltas, §6 plans, §7 versioning), V2 doc
   Sprint 1 checkbox, bench/parallel/README.md.
@@ -79,8 +99,9 @@ make dataset-dag && make train-planner && make bench-parallel
    lightweight linear baseline, not an LLM.
 3. **Real events:** AXObserver/DOM MutationObserver feed → `Ledger.ingest_event` still
    to land (Sprint 2); the ledger API and `tide.event.v0` are frozen.
-4. **`tide.mac` dispatch + live re-validation**; undo journal; speculation receipts.
-5. Publishing the new dataset/weights cards + commit/push; CI now runs 142 stdlib tests.
+4. **`tide.drift_engine`** (landed this round) is the dispatch seam; next: exercise it on a
+   scratch document, add AXObserver events (Sprint 2), undo journal, speculation receipts.
+5. Publishing the new dataset/weights cards + commit/push; CI runs 168 tests.
 
 ## Environment notes
 
