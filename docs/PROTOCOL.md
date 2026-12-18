@@ -380,6 +380,104 @@ otherwise unchanged, and `validate_plan_dict` accepts the three additive plan
 keys. `docs/PROTOCOL.md` §6 only grows fields; it does not change v0
 semantics.
 
+### 6.6 Additive round-9 learned verifier fields (no schema break)
+
+Round 9 adds an **opt-in** stdlib verifier hook. Defaults (`verifier=None`,
+`verifier_mode="advisory"`, CLI `--verifier off`) leave every existing
+behaviour and serialized byte shape unchanged: the additive `verifier` field
+is omitted whenever it is `None`.
+
+**`NodeResult.verifier`** (`dict | None`) appears only when a verifier was
+active for that node; `NodeResult.to_dict()` includes `"verifier"` only when
+not `None`. `run_plan` propagates the executor outcome's `verifier` dict.
+`LedgerExecutor(..., verifier=None, verifier_mode="advisory")` and
+`run_plan_on_ledger(..., verifier=None, verifier_mode="advisory")` accept the
+model and mode. `verifier_mode` is one of `"off" | "advisory" | "strict"`.
+Before-state snapshots are captured only when a verifier is active. After the
+deterministic `expect` check, the executor calls `verifier.verify(...)` with
+the real `tide.delta.v0`, `tide.event.v0` events and (when available)
+`goal_view`; verifier exceptions are isolated and recorded as an abstaining
+`verifier_exception` decision without aborting the DAG.
+
+**`NodeReceipt.verifier`** and **`TurnReceipt.verifier`** (`dict | None`) are
+additive on `tide.receipt.v0`. `NodeReceipt.to_dict()` omits `"verifier"` when
+`None`; `TurnReceipt.to_dict()` does the same. In live turns, only live
+executed nodes are scored (never dry-run, refused, `ask`, or cancelled nodes):
+the executed node result/receipt receives the `VerifierDecision.to_dict()`
+including `expected_diff`, `checks`, `verdict`, `probability`, `confidence`,
+`abstained`, `reason`, and `latency_ms`. When a verifier is active,
+`LiveSession` aggregates scored node decisions into `TurnReceipt.verifier`:
+
+```json
+"verifier": {
+  "mode": "advisory", "version": "tide-verifier-v0",
+  "scored_nodes": 1, "verified_count": 1, "failed_count": 0,
+  "abstained_count": 0, "mean_probability": 0.999903,
+  "mean_latency_ms": 0.04, "deterministic_disagreements": 0
+}
+```
+
+`LiveSession.status()` adds `"verifier": self.verifier_mode` when a verifier
+is configured, else `"off"`. CLI `python -m tide.live` accepts
+`--verifier {off,advisory,strict}` (default `off`) and
+`--verifier-model` (default `models/tide-verifier-v0`).
+
+**`VerifierDecision`** schema (`tide.verifier.VerifierDecision.to_dict()`):
+
+```json
+{
+  "verdict": "verified | failed | abstain",
+  "probability": 0.9999,
+  "confidence": 0.9999,
+  "abstained": false,
+  "reason": "probability_above_verify_threshold | probability_below_fail_threshold | uncertain_band | dry_run_unverified | deterministic_expect_failed",
+  "expected_diff": {
+    "op": "type", "target_surface": "notes", "expect_changed": true,
+    "expected_app": null, "expected_page_or_url": null,
+    "expected_element_id": "notes.body", "expected_focus_id": "notes.body",
+    "expected_text_append": "hello", "expected_scroll_dir": null,
+    "expected_scroll_amount": null, "expected_placement": null,
+    "expected_bounds": null, "expect_predicate": null
+  },
+  "checks": { "primary_match": true, "actual_changed": true, "expect_state_ok": true, "...": "..." },
+  "latency_ms": 0.04
+}
+```
+
+`confidence` is `max(probability, 1 - probability)` for model decisions (the
+dry-run guardrail reports `probability: 0.0`, `confidence: 1.0`); probabilities
+are temperature-scaled `P(verified)`. `verdict` is `"abstain"` (and
+`abstained: true`) in the uncertain band between the calibrated fail/verify
+thresholds. Expected-diff synthesis (`derive_expected_diff`) covers all
+`tide.action.v0` ops over `TideSim`, `MultiAppWorld`, and `BrowserWorld`.
+`extract_verifier_features(..., ablation="no_expected_diff")` strips expected-diff
+features and primary-match/mismatch op crosses. Secure (`secure: true`)
+element values are never read into, emitted by, or embedded in expected
+diffs, features, checks, or decisions.
+
+**Mode semantics.**
+
+- `off`: no before-state capture, no verifier call, no additive field.
+- `advisory`: the verifier runs and its decision is attached (`NodeResult`,
+  `NodeReceipt`, `TurnReceipt`), but it **never** changes `out.verified`,
+  `out.ok`, `rec.verified`, node status, or errors.
+- `strict`: **downgrade-only**. If deterministic/read-back verification left
+  `out.verified` (or `rec.verified`) `True`, and the learned verifier returned
+  a non-abstained `"failed"`, set `verified=False` and
+  `error = error or "learned verifier rejected state delta"` (and receipt
+  status `"error"`, `undoable=False`). It never upgrades a failed
+  deterministic `expect` or a dry-run node to verified; abstaining never
+  downgrades.
+
+**Dry-run invariant.** A dry-run node is never verified and never scored by
+the learned verifier: `mode: "dry-run"`, node `status: "dry_run"`,
+`verified: false`, no `NodeReceipt.verifier`, and an active
+`TurnReceipt.verifier` reports `scored_nodes: 0`. The verifier itself also
+hard-guardrails `dry_run=True` to `verdict="abstain"`,
+`reason="dry_run_unverified"`, `probability=0.0`; and
+`deterministic_expect=False` to `verdict="failed"`,
+`reason="deterministic_expect_failed"`, never `"verified"`.
+
 ### 6.2 Additive `voice` field on `tide.receipt.v0` (round 4)
 
 `TurnReceipt.voice` (`dict | None`) is present **only** when a `tide.voice.VoicePipeline`

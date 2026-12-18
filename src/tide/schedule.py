@@ -43,13 +43,17 @@ class NodeResult:
     elapsed_ms: float = 0.0
     rev: int | None = None
     verified_expect: bool | None = None
+    verifier: dict | None = None
 
     def to_dict(self) -> dict:
-        return {
+        out = {
             "id": self.id, "status": self.status, "ok": self.ok, "verified": self.verified,
             "effect": self.effect, "error": self.error, "elapsed_ms": round(self.elapsed_ms, 3),
             "rev": self.rev, "verified_expect": self.verified_expect,
         }
+        if self.verifier is not None:
+            out["verifier"] = self.verifier
+        return out
 
 
 @dataclass
@@ -195,6 +199,13 @@ def _extras(out) -> tuple[int | None, bool | None]:
     return getattr(out, "rev", None), getattr(out, "verified_expect", None)
 
 
+def _verifier(out) -> dict | None:
+    """Optional additive verifier decision carried by an executor outcome."""
+    if isinstance(out, dict):
+        return out.get("verifier")
+    return getattr(out, "verifier", None)
+
+
 def run_plan(plan, executor, *, max_parallel: int = 8, is_cancelled=None,
              clock=None, pass_node: bool = False) -> PlanReport:
     """Execute a DAG.
@@ -273,13 +284,15 @@ def run_plan(plan, executor, *, max_parallel: int = 8, is_cancelled=None,
                     out, ms = fut.result()
                     ok, verified, effect, error = _fields(out)
                     rev, verified_expect = _extras(out)
+                    verifier = _verifier(out)
                 except Exception as e:  # executor crashed
                     ok, verified, effect, error, ms = False, False, "", f"{type(e).__name__}: {e}", 0.0
                     rev, verified_expect = None, None
+                    verifier = None
                 success = bool(ok and verified)
                 status[nid] = "ok" if success else "error"
                 results[nid] = NodeResult(nid, status[nid], bool(ok), bool(verified),
-                                          effect, error, ms, rev, verified_expect)
+                                          effect, error, ms, rev, verified_expect, verifier)
                 if clock is not None:
                     clock.mark("dispatch.end", node=nid, elapsed_ms=round(ms, 3))
                     clock.mark("response.start", node=nid)

@@ -27,13 +27,14 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from .drift_engine import DriftEngine, map_action
-from .executor import DESTRUCTIVE_ERROR, LOOP_ERROR
+from .executor import DESTRUCTIVE_ERROR, LOOP_ERROR, VERIFIER_ERROR
 from .ledger import Ledger
 from .protocol import PLAN_SCHEMA, RECEIPT_SCHEMA, Outcome, digest, state_digest, validate_plan_dict
 from .schedule import CancelEpoch, Node, NodeResult, plan_from_dict, run_plan
 from .stream import StreamIntentBuffer, TranscriptChunk, load_transcript_jsonl, replay_chunks
 from .timeline import Clock
 from .speak import SPEAK_MODES, SpeechController, SpeechPolicy, build_speech_controller
+from .verifier import VERIFIER_MODES
 __all__ = ['RECEIPT_SCHEMA', 'detect_destructive_intent', 'state_for_planner', 'plan_l0', 'plan_request', 'NodeReceipt', 'TurnReceipt', 'DriftLedgerExecutor', 'LiveSession', 'main']
 _PLANNER_APPS = ('chrome', 'safari', 'notes', 'calendar', 'mail')
 _QUOTED_RE = re.compile('"[^"]*"|\\\'[^\\\']*\\\'')
@@ -451,11 +452,14 @@ class NodeReceipt:
     elapsed_ms: float = 0.0
     undoable: bool = False
     speculated: bool = False
+    verifier: dict | None = None
 
     def to_dict(self) -> dict:
         out = {'id': self.id, 'op': self.op, 'risk': self.risk, 'key': self.key, 'status': self.status, 'ok': bool(self.ok), 'verified': bool(self.verified), 'effect': self.effect, 'error': self.error, 'refusal_reason': self.refusal_reason, 'drift_calls': list(self.drift_calls), 'before_hash': self.before_hash, 'after_hash': self.after_hash, 'rev': self.rev, 'elapsed_ms': round(float(self.elapsed_ms), 3), 'undoable': bool(self.undoable)}
         if self.speculated:
             out['speculated'] = True
+        if self.verifier is not None:
+            out['verifier'] = self.verifier
         return out
 
 @dataclass
@@ -482,6 +486,7 @@ class TurnReceipt:
     speech: dict | None = None
     gate_confidence: float | None = None
     gate_margin: float | None = None
+    verifier: dict | None = None
 
     def to_dict(self) -> dict:
         out = {'schema': self.schema, 'turn_id': self.turn_id, 'utterance': self.utterance, 'mode': self.mode, 'epoch': self.epoch, 'cancelled': bool(self.cancelled), 'ok': bool(self.ok), 'rev_before': self.rev_before, 'rev_after': self.rev_after, 'planner_source': self.planner_source, 'plan': self.plan, 'nodes': [n.to_dict() if hasattr(n, 'to_dict') else n for n in self.nodes], 'refusals': list(self.refusals), 'undo_stack': list(self.undo_stack), 'clock': self.clock, 'end_of_speech_to_first_effect_ms': self.end_of_speech_to_first_effect_ms, 'partials_seen': int(self.partials_seen)}
@@ -495,11 +500,15 @@ class TurnReceipt:
             out['gate_confidence'] = self.gate_confidence
         if self.gate_margin is not None:
             out['gate_margin'] = self.gate_margin
+        if self.verifier is not None:
+            out['verifier'] = self.verifier
         return out
 
 class DriftLedgerExecutor:
 
-    def __init__(self, ledger: Ledger, engine: DriftEngine, *, observer=None, allow_destructive: bool=False, check_rev: bool=True, loop_guard: bool=True, clock: Clock | None=None, cancel_token=None, settle_ms: float=250.0, on_node_complete=None):
+    def __init__(self, ledger: Ledger, engine: DriftEngine, *, observer=None, allow_destructive: bool=False, check_rev: bool=True, loop_guard: bool=True, clock: Clock | None=None, cancel_token=None, settle_ms: float=250.0, on_node_complete=None, verifier=None, verifier_mode: str='advisory'):
+        if verifier_mode not in VERIFIER_MODES:
+            raise ValueError(f"verifier_mode must be one of {', '.join(VERIFIER_MODES)}")
         self.ledger = ledger
         self.engine = engine
         self.observer = observer
@@ -510,6 +519,8 @@ class DriftLedgerExecutor:
         self.cancel_token = cancel_token
         self.settle_ms = float(settle_ms)
         self.on_node_complete = on_node_complete
+        self.verifier = verifier
+        self.verifier_mode = verifier_mode
         self.live = bool(getattr(engine, 'live', False))
         self.plan_rev: int | None = None
         self.node_receipts: list[NodeReceipt] = []
@@ -711,6 +722,62 @@ class DriftLedgerExecutor:
         out.verified_expect = bool(out.verified) if node.expect is not None else None
         out.node_status = rec_status
         out.receipt = rec
+        if self.verifier is not None and self.verifier_mode != 'off':
+            vt0 = time.perf_counter()
+            try:
+                after_for_verifier = after_state if isinstance(after_state, dict) else self.ledger.snapshot()
+                try:
+                    actual_delta = self.ledger.delta(before_rev)
+                except Exception:
+                    actual_delta = None
+                events = self.ledger.events(before_rev)
+                try:
+                    goal_view = self.ledger.sim.goal_view()
+                except Exception:
+                    goal_view = None
+                decision = self.verifier.verify(
+                    before_state,
+                    after_for_verifier,
+                    action,
+                    actual_delta=actual_delta,
+                    expect=node.expect,
+                    outcome=out,
+                    events=events,
+                    actor_key=node.key,
+                    before_rev=before_rev,
+                    after_rev=rev_after,
+                    key_rev_before=before_key_rev,
+                    key_rev_after=(self.ledger.key_rev(node.key) if node.key is not None else None),
+                    goal_view=goal_view,
+                    deterministic_expect=(bool(out.verified) if node.expect is not None else None),
+                    dry_run=False,
+                )
+                decision_dict = decision.to_dict() if hasattr(decision, 'to_dict') else dict(decision)
+            except Exception as e:
+                decision_dict = {
+                    'verdict': 'abstain', 'probability': 0.0, 'confidence': 0.0,
+                    'abstained': True, 'reason': 'verifier_exception',
+                    'error': f'{type(e).__name__}: {e}',
+                    'expected_diff': {}, 'checks': {},
+                    'latency_ms': round((time.perf_counter() - vt0) * 1000.0, 6),
+                }
+            rec.verifier = decision_dict
+            out.verifier = decision_dict
+            if (
+                self.verifier_mode == 'strict'
+                and out.verified is True
+                and not decision_dict.get('abstained', True)
+                and decision_dict.get('verdict') == 'failed'
+            ):
+                out.verified = False
+                if not out.error:
+                    out.error = VERIFIER_ERROR
+                rec.verified = False
+                if not rec.error:
+                    rec.error = out.error
+                rec.status = 'error'
+                rec.undoable = False
+                out.node_status = 'error'
         self._notify_node_complete(rec, time.perf_counter())
         mark('feedback.end')
         return out
@@ -720,13 +787,17 @@ class DriftLedgerExecutor:
 
 class LiveSession:
 
-    def __init__(self, *, ledger: Ledger | None=None, engine: DriftEngine | None=None, observer=None, planner=None, live: bool | None=None, allow_destructive: bool=False, check_rev: bool=True, loop_guard: bool=True, max_parallel: int=1, settle_ms: float=250.0, state_fn=None, source=None, transport=None, start_observer: bool=False, speculate: str | 'SpeculationPolicy' = 'off', speak: str | SpeechPolicy | SpeechController = 'off', gate=None):
+    def __init__(self, *, ledger: Ledger | None=None, engine: DriftEngine | None=None, observer=None, planner=None, live: bool | None=None, allow_destructive: bool=False, check_rev: bool=True, loop_guard: bool=True, max_parallel: int=1, settle_ms: float=250.0, state_fn=None, source=None, transport=None, start_observer: bool=False, speculate: str | 'SpeculationPolicy' = 'off', speak: str | SpeechPolicy | SpeechController = 'off', gate=None, verifier=None, verifier_mode: str='advisory'):
+        if verifier_mode not in VERIFIER_MODES:
+            raise ValueError(f"verifier_mode must be one of {', '.join(VERIFIER_MODES)}")
         self.ledger = ledger if ledger is not None else Ledger()
         self.observer = observer
         if self.observer is not None and getattr(self.observer, 'ledger', None) is None:
             self.observer.ledger = self.ledger
         self.planner = planner
         self.gate = gate
+        self.verifier = verifier
+        self.verifier_mode = verifier_mode
         self.allow_destructive = bool(allow_destructive)
         self.check_rev = bool(check_rev)
         self.loop_guard = bool(loop_guard)
@@ -761,7 +832,7 @@ class LiveSession:
         self.last_error: str | None = None
         self._observer_started = False
         self.speaker = build_speech_controller(speak, cancel_epoch=self.cancel_epoch)
-        self.executor = DriftLedgerExecutor(self.ledger, self.engine, observer=self.observer, allow_destructive=self.allow_destructive, check_rev=self.check_rev, loop_guard=self.loop_guard, clock=None, cancel_token=None, settle_ms=self.settle_ms, on_node_complete=self._on_node_complete)
+        self.executor = DriftLedgerExecutor(self.ledger, self.engine, observer=self.observer, allow_destructive=self.allow_destructive, check_rev=self.check_rev, loop_guard=self.loop_guard, clock=None, cancel_token=None, settle_ms=self.settle_ms, on_node_complete=self._on_node_complete, verifier=self.verifier, verifier_mode=self.verifier_mode)
         self.executor.live = self.live
         if start_observer and self.observer is not None:
             self.start_observer()
@@ -859,7 +930,7 @@ class LiveSession:
                     dt = (time.perf_counter() - t0) * 1000.0
                     ok = bool(getattr(out, 'ok', False))
                     status[nid] = 'ok' if ok else 'error'
-                    results[nid] = NodeResult(nid, status[nid], ok, bool(getattr(out, 'verified', False)), str(getattr(out, 'effect', '') or ''), getattr(out, 'error', None), dt, getattr(out, 'rev', None), getattr(out, 'verified_expect', None))
+                    results[nid] = NodeResult(nid, status[nid], ok, bool(getattr(out, 'verified', False)), str(getattr(out, 'effect', '') or ''), getattr(out, 'error', None), dt, getattr(out, 'rev', None), getattr(out, 'verified_expect', None), getattr(out, 'verifier', None))
                     del pending[nid]
                     progressed = True
             if not progressed:
@@ -1002,6 +1073,47 @@ class LiveSession:
         for r in node_receipts:
             if r.undoable and r.status == 'ok':
                 self.undo_stack.append(r.id)
+        verifier_summary = None
+        if self.verifier is not None and self.verifier_mode != 'off':
+            scored = [r for r in node_receipts if isinstance(getattr(r, 'verifier', None), dict)]
+            verified_count = failed_count = abstained_count = disagreements = 0
+            probs: list[float] = []
+            lats: list[float] = []
+            for r in scored:
+                d = r.verifier or {}
+                verdict = str(d.get('verdict') or '')
+                if verdict == 'verified':
+                    verified_count += 1
+                elif verdict == 'failed':
+                    failed_count += 1
+                elif verdict == 'abstain':
+                    abstained_count += 1
+                try:
+                    probs.append(float(d.get('probability', 0.0)))
+                except (TypeError, ValueError):
+                    probs.append(0.0)
+                try:
+                    lats.append(float(d.get('latency_ms', 0.0)))
+                except (TypeError, ValueError):
+                    lats.append(0.0)
+                checks = d.get('checks') if isinstance(d.get('checks'), dict) else {}
+                det = checks.get('deterministic_expect')
+                outv = checks.get('outcome_verified')
+                if (det is False and verdict == 'verified') or (
+                    det is True and verdict == 'failed'
+                ) or (det is None and outv is True and verdict == 'failed'):
+                    disagreements += 1
+            verifier_summary = {
+                'mode': self.verifier_mode,
+                'version': str(getattr(self.verifier, 'version', getattr(self.verifier, 'VERSION', 'tide-verifier-v0'))),
+                'scored_nodes': len(scored),
+                'verified_count': verified_count,
+                'failed_count': failed_count,
+                'abstained_count': abstained_count,
+                'mean_probability': round(sum(probs) / len(probs), 6) if probs else 0.0,
+                'mean_latency_ms': round(sum(lats) / len(lats), 6) if lats else 0.0,
+                'deterministic_disagreements': disagreements,
+            }
         eot_ms: float | None = None
         commit_to_first: float | None = None
         first_effect_lead: float | None = None
@@ -1027,7 +1139,7 @@ class LiveSession:
             speculation_dict = summary.to_dict()
         gate_conf = plan.get('gate_confidence') if isinstance(plan, dict) else None
         gate_margin = plan.get('gate_margin') if isinstance(plan, dict) else None
-        receipt = TurnReceipt(turn_id=turn_id, utterance=utterance, mode='live' if self.live else 'dry-run', epoch=epoch_at_start, cancelled=bool(cancelled), ok=bool(ok), rev_before=rev_before, rev_after=self.ledger.rev, planner_source=source, plan=plan, nodes=node_receipts, refusals=refusals, undo_stack=list(self.undo_stack), clock=clock.to_record(), end_of_speech_to_first_effect_ms=eot_ms, partials_seen=int(partials_seen), voice=voice_meta, speculation=speculation_dict, gate_confidence=(float(gate_conf) if isinstance(gate_conf, (int, float)) and not isinstance(gate_conf, bool) else None), gate_margin=(float(gate_margin) if isinstance(gate_margin, (int, float)) and not isinstance(gate_margin, bool) else None))
+        receipt = TurnReceipt(turn_id=turn_id, utterance=utterance, mode='live' if self.live else 'dry-run', epoch=epoch_at_start, cancelled=bool(cancelled), ok=bool(ok), rev_before=rev_before, rev_after=self.ledger.rev, planner_source=source, plan=plan, nodes=node_receipts, refusals=refusals, undo_stack=list(self.undo_stack), clock=clock.to_record(), end_of_speech_to_first_effect_ms=eot_ms, partials_seen=int(partials_seen), voice=voice_meta, speculation=speculation_dict, gate_confidence=(float(gate_conf) if isinstance(gate_conf, (int, float)) and not isinstance(gate_conf, bool) else None), gate_margin=(float(gate_margin) if isinstance(gate_margin, (int, float)) and not isinstance(gate_margin, bool) else None), verifier=verifier_summary)
         verified_t0 = time.perf_counter()
         speech_summary = self.speaker.on_turn_complete(receipt, verified_t0=verified_t0, clock=clock)
         if speech_summary is not None:
@@ -1162,7 +1274,7 @@ class LiveSession:
         return n
 
     def status(self) -> dict:
-        return {'mode': 'live' if self.live else 'dry-run', 'rev': self.ledger.rev, 'turns': len(self.receipts), 'undo_stack': list(self.undo_stack), 'epoch': self.cancel_epoch.epoch, 'allow_destructive': self.allow_destructive, 'observer': self._observer_started, 'speculate': self.speculator.policy.mode if self.speculator is not None else 'off', 'undo_receipts': len(self.undo_receipts), 'speak': self.speaker.mode, 'speaking': self.speaker.is_speaking()}
+        return {'mode': 'live' if self.live else 'dry-run', 'rev': self.ledger.rev, 'turns': len(self.receipts), 'undo_stack': list(self.undo_stack), 'epoch': self.cancel_epoch.epoch, 'allow_destructive': self.allow_destructive, 'observer': self._observer_started, 'speculate': self.speculator.policy.mode if self.speculator is not None else 'off', 'undo_receipts': len(self.undo_receipts), 'speak': self.speaker.mode, 'speaking': self.speaker.is_speaking(), 'verifier': self.verifier_mode if self.verifier is not None else 'off'}
 
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog='python -m tide.live', description='Tide live loop (dry-run by default; --live is explicit).')
@@ -1181,7 +1293,20 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument('--events', default=None, help='write ledger events JSONL here')
     p.add_argument('--speculate', choices=['off', 'prep', 'pre_exec'], default='off', help='streaming-partial speculation mode (dry-run stays zero-dispatch; pre_exec downgrades to prep)')
     p.add_argument('--speak', choices=list(SPEAK_MODES), default='off', help='local neural voice output mode (default off: no audio)')
+    p.add_argument('--verifier', choices=list(VERIFIER_MODES), default='off', help='additive learned verifier mode (default off; strict only downgrades verified)')
+    p.add_argument('--verifier-model', default='models/tide-verifier-v0', help='verifier model directory or weights.json')
     return p
+
+def _load_live_verifier(args):
+    mode = getattr(args, 'verifier', 'off')
+    if mode == 'off':
+        return None
+    from .verifier import DEFAULT_WEIGHTS, VerifierV0
+    raw = getattr(args, 'verifier_model', 'models/tide-verifier-v0')
+    path = Path(raw)
+    if not path.exists() and raw == 'models/tide-verifier-v0' and DEFAULT_WEIGHTS.exists():
+        path = DEFAULT_WEIGHTS
+    return VerifierV0.load(path)
 
 def _sim_session(args) -> LiveSession:
     from .world import MultiAppWorld
@@ -1190,7 +1315,8 @@ def _sim_session(args) -> LiveSession:
     ledger = Ledger()
     ledger.ingest_snapshot(snap, source='sim', what='baseline', cause='external')
     engine = DriftEngine(live=False, state_fn=ledger.snapshot)
-    return LiveSession(ledger=ledger, engine=engine, live=False, allow_destructive=args.allow_destructive, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'), speak=getattr(args, 'speak', 'off'))
+    verifier_mode = getattr(args, 'verifier', 'off')
+    return LiveSession(ledger=ledger, engine=engine, live=False, allow_destructive=args.allow_destructive, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'), speak=getattr(args, 'speak', 'off'), verifier=_load_live_verifier(args), verifier_mode=verifier_mode)
 
 def _mac_session(args) -> LiveSession:
     from .mac import app_snapshot
@@ -1202,7 +1328,8 @@ def _mac_session(args) -> LiveSession:
         ledger.ingest_snapshot(app_snapshot(), source='poll', what='baseline', cause='external')
     state_fn = observer._take_snapshot
     engine = DriftEngine(live=bool(args.live), source=args.source, state_fn=state_fn, settle_ms=250.0)
-    session = LiveSession(ledger=ledger, engine=engine, observer=observer, live=bool(args.live), allow_destructive=args.allow_destructive, state_fn=state_fn, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'), speak=getattr(args, 'speak', 'off'))
+    verifier_mode = getattr(args, 'verifier', 'off')
+    session = LiveSession(ledger=ledger, engine=engine, observer=observer, live=bool(args.live), allow_destructive=args.allow_destructive, state_fn=state_fn, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'), speak=getattr(args, 'speak', 'off'), verifier=_load_live_verifier(args), verifier_mode=verifier_mode)
     if args.observe:
         session.start_observer()
     return session
@@ -1214,6 +1341,12 @@ def _turn_summary(r: TurnReceipt) -> dict:
         out['speculation'] = r.speculation
     if r.speech is not None:
         out['speech'] = r.speech
+    if r.verifier is not None:
+        out['verifier'] = r.verifier
+    out['nodes'] = [
+        {**n, **({'verifier': node.verifier} if node.verifier is not None else {})}
+        for n, node in zip(out['nodes'], r.nodes)
+    ]
     return out
 
 def _emit_summary(session: LiveSession, receipts: list[TurnReceipt], *, trace_lines: int | None=None, events_lines: int | None=None) -> dict:

@@ -1,0 +1,127 @@
+{
+  "by_family": {
+    "clean_verified": 126,
+    "expect_mismatch": 56,
+    "noop_silent_failure": 63,
+    "regression_or_clobber": 49,
+    "stale_external_only": 42,
+    "verified_with_benign_external": 105,
+    "wrong_target_or_effect": 63
+  },
+  "by_label": {
+    "0": 273,
+    "1": 231
+  },
+  "by_world": {
+    "BrowserWorld": 162,
+    "MultiAppWorld": 167,
+    "TideSim": 175
+  },
+  "examples_bytes": 892503,
+  "examples_sha256": "0e38a46920db7fe2adba0f03d724d3af99ef27c2e4b2414cb457c54bf3c3873b",
+  "families": [
+    "clean_verified",
+    "verified_with_benign_external",
+    "noop_silent_failure",
+    "wrong_target_or_effect",
+    "expect_mismatch",
+    "regression_or_clobber",
+    "stale_external_only"
+  ],
+  "generator": "tide-generate-verifier-v0.1",
+  "leakage_check": {
+    "payload_overlap": 0,
+    "scenario_id_overlap": 0,
+    "split_payloads": {
+      "test_heldout": 21,
+      "train": 88,
+      "val": 21
+    },
+    "split_scenario_ids": {
+      "test_heldout": 82,
+      "train": 336,
+      "val": 86
+    }
+  },
+  "name": "TideVerifier-D3",
+  "schema": "tide.dataset.verifier.v0.1",
+  "seed": 0,
+  "splits": {
+    "test_heldout": {
+      "by_family": {
+        "clean_verified": 21,
+        "expect_mismatch": 9,
+        "noop_silent_failure": 10,
+        "regression_or_clobber": 8,
+        "stale_external_only": 7,
+        "verified_with_benign_external": 17,
+        "wrong_target_or_effect": 10
+      },
+      "by_label": {
+        "0": 44,
+        "1": 38
+      },
+      "by_world": {
+        "BrowserWorld": 25,
+        "MultiAppWorld": 27,
+        "TideSim": 30
+      },
+      "n": 82,
+      "payload_count": 21
+    },
+    "train": {
+      "by_family": {
+        "clean_verified": 84,
+        "expect_mismatch": 37,
+        "noop_silent_failure": 42,
+        "regression_or_clobber": 33,
+        "stale_external_only": 28,
+        "verified_with_benign_external": 70,
+        "wrong_target_or_effect": 42
+      },
+      "by_label": {
+        "0": 182,
+        "1": 154
+      },
+      "by_world": {
+        "BrowserWorld": 111,
+        "MultiAppWorld": 111,
+        "TideSim": 114
+      },
+      "n": 336,
+      "payload_count": 88
+    },
+    "val": {
+      "by_family": {
+        "clean_verified": 21,
+        "expect_mismatch": 10,
+        "noop_silent_failure": 11,
+        "regression_or_clobber": 8,
+        "stale_external_only": 7,
+        "verified_with_benign_external": 18,
+        "wrong_target_or_effect": 11
+      },
+      "by_label": {
+        "0": 47,
+        "1": 39
+      },
+      "by_world": {
+        "BrowserWorld": 26,
+        "MultiAppWorld": 29,
+        "TideSim": 31
+      },
+      "n": 86,
+      "payload_count": 21
+    }
+  },
+  "totals": {
+    "examples": 504,
+    "negatives": 273,
+    "positives": 231
+  },
+  "worlds": [
+    "TideSim",
+    "MultiAppWorld",
+    "BrowserWorld"
+  ]
+}

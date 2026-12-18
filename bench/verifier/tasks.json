@@ -1,0 +1,596 @@
+{
+  "categories": {
+    "benign_external_concurrent": 12,
+    "clean_verified": 12,
+    "expect_mismatch": 12,
+    "noop_silent_failure": 12,
+    "stale_regression_external": 12,
+    "wrong_target_or_effect": 12
+  },
+  "n_tasks": 72,
+  "schema": "tide.bench.verifier.v0.1",
+  "suite": "tb-verifier-v0.1",
+  "tasks": [
+    {
+      "category": "clean_verified",
+      "id": "tbv01:clean_verified:TideSim:00:00",
+      "label": 1,
+      "payload": "tb00-quasar-p000-cle-00",
+      "variant": 0,
+      "world": "TideSim"
+    },
+    {
+      "category": "clean_verified",
+      "id": "tbv01:clean_verified:MultiAppWorld:00:01",
+      "label": 1,
+      "payload": "tb01-quasar-p001-cle-01",
+      "variant": 1,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "clean_verified",
+      "id": "tbv01:clean_verified:BrowserWorld:00:02",
+      "label": 1,
+      "payload": "tb02-quasar-p002-cle-02",
+      "variant": 2,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "clean_verified",
+      "id": "tbv01:clean_verified:TideSim:00:03",
+      "label": 1,
+      "payload": "tb03-quasar-p003-cle-03",
+      "variant": 3,
+      "world": "TideSim"
+    },
+    {
+      "category": "clean_verified",
+      "id": "tbv01:clean_verified:MultiAppWorld:00:04",
+      "label": 1,
+      "payload": "tb04-quasar-p004-cle-04",
+      "variant": 4,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "clean_verified",
+      "id": "tbv01:clean_verified:BrowserWorld:00:05",
+      "label": 1,
+      "payload": "tb05-quasar-p005-cle-05",
+      "variant": 5,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "clean_verified",
+      "id": "tbv01:clean_verified:TideSim:00:06",
+      "label": 1,
+      "payload": "tb06-quasar-p006-cle-06",
+      "variant": 6,
+      "world": "TideSim"
+    },
+    {
+      "category": "clean_verified",
+      "id": "tbv01:clean_verified:MultiAppWorld:00:07",
+      "label": 1,
+      "payload": "tb07-quasar-p007-cle-07",
+      "variant": 7,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "clean_verified",
+      "id": "tbv01:clean_verified:BrowserWorld:00:08",
+      "label": 1,
+      "payload": "tb08-quasar-p008-cle-08",
+      "variant": 8,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "clean_verified",
+      "id": "tbv01:clean_verified:TideSim:00:09",
+      "label": 1,
+      "payload": "tb09-quasar-p009-cle-09",
+      "variant": 9,
+      "world": "TideSim"
+    },
+    {
+      "category": "clean_verified",
+      "id": "tbv01:clean_verified:MultiAppWorld:00:10",
+      "label": 1,
+      "payload": "tb10-quasar-p010-cle-10",
+      "variant": 10,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "clean_verified",
+      "id": "tbv01:clean_verified:BrowserWorld:00:11",
+      "label": 1,
+      "payload": "tb11-quasar-p011-cle-11",
+      "variant": 11,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "benign_external_concurrent",
+      "id": "tbv01:benign_external_concurrent:TideSim:01:00",
+      "label": 1,
+      "payload": "tb00-quasar-p000-ben-00",
+      "variant": 3,
+      "world": "TideSim"
+    },
+    {
+      "category": "benign_external_concurrent",
+      "id": "tbv01:benign_external_concurrent:MultiAppWorld:01:01",
+      "label": 1,
+      "payload": "tb01-quasar-p001-ben-01",
+      "variant": 4,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "benign_external_concurrent",
+      "id": "tbv01:benign_external_concurrent:BrowserWorld:01:02",
+      "label": 1,
+      "payload": "tb02-quasar-p002-ben-02",
+      "variant": 5,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "benign_external_concurrent",
+      "id": "tbv01:benign_external_concurrent:TideSim:01:03",
+      "label": 1,
+      "payload": "tb03-quasar-p003-ben-03",
+      "variant": 6,
+      "world": "TideSim"
+    },
+    {
+      "category": "benign_external_concurrent",
+      "id": "tbv01:benign_external_concurrent:MultiAppWorld:01:04",
+      "label": 1,
+      "payload": "tb04-quasar-p004-ben-04",
+      "variant": 7,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "benign_external_concurrent",
+      "id": "tbv01:benign_external_concurrent:BrowserWorld:01:05",
+      "label": 1,
+      "payload": "tb05-quasar-p005-ben-05",
+      "variant": 8,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "benign_external_concurrent",
+      "id": "tbv01:benign_external_concurrent:TideSim:01:06",
+      "label": 1,
+      "payload": "tb06-quasar-p006-ben-06",
+      "variant": 9,
+      "world": "TideSim"
+    },
+    {
+      "category": "benign_external_concurrent",
+      "id": "tbv01:benign_external_concurrent:MultiAppWorld:01:07",
+      "label": 1,
+      "payload": "tb07-quasar-p007-ben-07",
+      "variant": 10,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "benign_external_concurrent",
+      "id": "tbv01:benign_external_concurrent:BrowserWorld:01:08",
+      "label": 1,
+      "payload": "tb08-quasar-p008-ben-08",
+      "variant": 11,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "benign_external_concurrent",
+      "id": "tbv01:benign_external_concurrent:TideSim:01:09",
+      "label": 1,
+      "payload": "tb09-quasar-p009-ben-09",
+      "variant": 12,
+      "world": "TideSim"
+    },
+    {
+      "category": "benign_external_concurrent",
+      "id": "tbv01:benign_external_concurrent:MultiAppWorld:01:10",
+      "label": 1,
+      "payload": "tb10-quasar-p010-ben-10",
+      "variant": 13,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "benign_external_concurrent",
+      "id": "tbv01:benign_external_concurrent:BrowserWorld:01:11",
+      "label": 1,
+      "payload": "tb11-quasar-p011-ben-11",
+      "variant": 14,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "noop_silent_failure",
+      "id": "tbv01:noop_silent_failure:TideSim:02:00",
+      "label": 0,
+      "payload": "tb00-quasar-p000-noo-00",
+      "variant": 6,
+      "world": "TideSim"
+    },
+    {
+      "category": "noop_silent_failure",
+      "id": "tbv01:noop_silent_failure:MultiAppWorld:02:01",
+      "label": 0,
+      "payload": "tb01-quasar-p001-noo-01",
+      "variant": 7,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "noop_silent_failure",
+      "id": "tbv01:noop_silent_failure:BrowserWorld:02:02",
+      "label": 0,
+      "payload": "tb02-quasar-p002-noo-02",
+      "variant": 8,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "noop_silent_failure",
+      "id": "tbv01:noop_silent_failure:TideSim:02:03",
+      "label": 0,
+      "payload": "tb03-quasar-p003-noo-03",
+      "variant": 9,
+      "world": "TideSim"
+    },
+    {
+      "category": "noop_silent_failure",
+      "id": "tbv01:noop_silent_failure:MultiAppWorld:02:04",
+      "label": 0,
+      "payload": "tb04-quasar-p004-noo-04",
+      "variant": 10,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "noop_silent_failure",
+      "id": "tbv01:noop_silent_failure:BrowserWorld:02:05",
+      "label": 0,
+      "payload": "tb05-quasar-p005-noo-05",
+      "variant": 11,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "noop_silent_failure",
+      "id": "tbv01:noop_silent_failure:TideSim:02:06",
+      "label": 0,
+      "payload": "tb06-quasar-p006-noo-06",
+      "variant": 12,
+      "world": "TideSim"
+    },
+    {
+      "category": "noop_silent_failure",
+      "id": "tbv01:noop_silent_failure:MultiAppWorld:02:07",
+      "label": 0,
+      "payload": "tb07-quasar-p007-noo-07",
+      "variant": 13,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "noop_silent_failure",
+      "id": "tbv01:noop_silent_failure:BrowserWorld:02:08",
+      "label": 0,
+      "payload": "tb08-quasar-p008-noo-08",
+      "variant": 14,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "noop_silent_failure",
+      "id": "tbv01:noop_silent_failure:TideSim:02:09",
+      "label": 0,
+      "payload": "tb09-quasar-p009-noo-09",
+      "variant": 15,
+      "world": "TideSim"
+    },
+    {
+      "category": "noop_silent_failure",
+      "id": "tbv01:noop_silent_failure:MultiAppWorld:02:10",
+      "label": 0,
+      "payload": "tb10-quasar-p010-noo-10",
+      "variant": 16,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "noop_silent_failure",
+      "id": "tbv01:noop_silent_failure:BrowserWorld:02:11",
+      "label": 0,
+      "payload": "tb11-quasar-p011-noo-11",
+      "variant": 17,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "wrong_target_or_effect",
+      "id": "tbv01:wrong_target_or_effect:TideSim:03:00",
+      "label": 0,
+      "payload": "tb00-quasar-p000-wro-00",
+      "variant": 9,
+      "world": "TideSim"
+    },
+    {
+      "category": "wrong_target_or_effect",
+      "id": "tbv01:wrong_target_or_effect:MultiAppWorld:03:01",
+      "label": 0,
+      "payload": "tb01-quasar-p001-wro-01",
+      "variant": 10,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "wrong_target_or_effect",
+      "id": "tbv01:wrong_target_or_effect:BrowserWorld:03:02",
+      "label": 0,
+      "payload": "tb02-quasar-p002-wro-02",
+      "variant": 11,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "wrong_target_or_effect",
+      "id": "tbv01:wrong_target_or_effect:TideSim:03:03",
+      "label": 0,
+      "payload": "tb03-quasar-p003-wro-03",
+      "variant": 12,
+      "world": "TideSim"
+    },
+    {
+      "category": "wrong_target_or_effect",
+      "id": "tbv01:wrong_target_or_effect:MultiAppWorld:03:04",
+      "label": 0,
+      "payload": "tb04-quasar-p004-wro-04",
+      "variant": 13,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "wrong_target_or_effect",
+      "id": "tbv01:wrong_target_or_effect:BrowserWorld:03:05",
+      "label": 0,
+      "payload": "tb05-quasar-p005-wro-05",
+      "variant": 14,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "wrong_target_or_effect",
+      "id": "tbv01:wrong_target_or_effect:TideSim:03:06",
+      "label": 0,
+      "payload": "tb06-quasar-p006-wro-06",
+      "variant": 15,
+      "world": "TideSim"
+    },
+    {
+      "category": "wrong_target_or_effect",
+      "id": "tbv01:wrong_target_or_effect:MultiAppWorld:03:07",
+      "label": 0,
+      "payload": "tb07-quasar-p007-wro-07",
+      "variant": 16,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "wrong_target_or_effect",
+      "id": "tbv01:wrong_target_or_effect:BrowserWorld:03:08",
+      "label": 0,
+      "payload": "tb08-quasar-p008-wro-08",
+      "variant": 17,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "wrong_target_or_effect",
+      "id": "tbv01:wrong_target_or_effect:TideSim:03:09",
+      "label": 0,
+      "payload": "tb09-quasar-p009-wro-09",
+      "variant": 18,
+      "world": "TideSim"
+    },
+    {
+      "category": "wrong_target_or_effect",
+      "id": "tbv01:wrong_target_or_effect:MultiAppWorld:03:10",
+      "label": 0,
+      "payload": "tb10-quasar-p010-wro-10",
+      "variant": 19,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "wrong_target_or_effect",
+      "id": "tbv01:wrong_target_or_effect:BrowserWorld:03:11",
+      "label": 0,
+      "payload": "tb11-quasar-p011-wro-11",
+      "variant": 20,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "expect_mismatch",
+      "id": "tbv01:expect_mismatch:TideSim:04:00",
+      "label": 0,
+      "payload": "tb00-quasar-p000-exp-00",
+      "variant": 12,
+      "world": "TideSim"
+    },
+    {
+      "category": "expect_mismatch",
+      "id": "tbv01:expect_mismatch:MultiAppWorld:04:01",
+      "label": 0,
+      "payload": "tb01-quasar-p001-exp-01",
+      "variant": 13,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "expect_mismatch",
+      "id": "tbv01:expect_mismatch:BrowserWorld:04:02",
+      "label": 0,
+      "payload": "tb02-quasar-p002-exp-02",
+      "variant": 14,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "expect_mismatch",
+      "id": "tbv01:expect_mismatch:TideSim:04:03",
+      "label": 0,
+      "payload": "tb03-quasar-p003-exp-03",
+      "variant": 15,
+      "world": "TideSim"
+    },
+    {
+      "category": "expect_mismatch",
+      "id": "tbv01:expect_mismatch:MultiAppWorld:04:04",
+      "label": 0,
+      "payload": "tb04-quasar-p004-exp-04",
+      "variant": 16,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "expect_mismatch",
+      "id": "tbv01:expect_mismatch:BrowserWorld:04:05",
+      "label": 0,
+      "payload": "tb05-quasar-p005-exp-05",
+      "variant": 17,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "expect_mismatch",
+      "id": "tbv01:expect_mismatch:TideSim:04:06",
+      "label": 0,
+      "payload": "tb06-quasar-p006-exp-06",
+      "variant": 18,
+      "world": "TideSim"
+    },
+    {
+      "category": "expect_mismatch",
+      "id": "tbv01:expect_mismatch:MultiAppWorld:04:07",
+      "label": 0,
+      "payload": "tb07-quasar-p007-exp-07",
+      "variant": 19,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "expect_mismatch",
+      "id": "tbv01:expect_mismatch:BrowserWorld:04:08",
+      "label": 0,
+      "payload": "tb08-quasar-p008-exp-08",
+      "variant": 20,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "expect_mismatch",
+      "id": "tbv01:expect_mismatch:TideSim:04:09",
+      "label": 0,
+      "payload": "tb09-quasar-p009-exp-09",
+      "variant": 21,
+      "world": "TideSim"
+    },
+    {
+      "category": "expect_mismatch",
+      "id": "tbv01:expect_mismatch:MultiAppWorld:04:10",
+      "label": 0,
+      "payload": "tb10-quasar-p010-exp-10",
+      "variant": 22,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "expect_mismatch",
+      "id": "tbv01:expect_mismatch:BrowserWorld:04:11",
+      "label": 0,
+      "payload": "tb11-quasar-p011-exp-11",
+      "variant": 23,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "stale_regression_external",
+      "id": "tbv01:stale_regression_external:TideSim:05:00",
+      "label": 0,
+      "payload": "tb00-quasar-p000-sta-00",
+      "variant": 15,
+      "world": "TideSim"
+    },
+    {
+      "category": "stale_regression_external",
+      "id": "tbv01:stale_regression_external:MultiAppWorld:05:01",
+      "label": 0,
+      "payload": "tb01-quasar-p001-sta-01",
+      "variant": 16,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "stale_regression_external",
+      "id": "tbv01:stale_regression_external:BrowserWorld:05:02",
+      "label": 0,
+      "payload": "tb02-quasar-p002-sta-02",
+      "variant": 17,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "stale_regression_external",
+      "id": "tbv01:stale_regression_external:TideSim:05:03",
+      "label": 0,
+      "payload": "tb03-quasar-p003-sta-03",
+      "variant": 18,
+      "world": "TideSim"
+    },
+    {
+      "category": "stale_regression_external",
+      "id": "tbv01:stale_regression_external:MultiAppWorld:05:04",
+      "label": 0,
+      "payload": "tb04-quasar-p004-sta-04",
+      "variant": 19,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "stale_regression_external",
+      "id": "tbv01:stale_regression_external:BrowserWorld:05:05",
+      "label": 0,
+      "payload": "tb05-quasar-p005-sta-05",
+      "variant": 20,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "stale_regression_external",
+      "id": "tbv01:stale_regression_external:TideSim:05:06",
+      "label": 0,
+      "payload": "tb06-quasar-p006-sta-06",
+      "variant": 21,
+      "world": "TideSim"
+    },
+    {
+      "category": "stale_regression_external",
+      "id": "tbv01:stale_regression_external:MultiAppWorld:05:07",
+      "label": 0,
+      "payload": "tb07-quasar-p007-sta-07",
+      "variant": 22,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "stale_regression_external",
+      "id": "tbv01:stale_regression_external:BrowserWorld:05:08",
+      "label": 0,
+      "payload": "tb08-quasar-p008-sta-08",
+      "variant": 23,
+      "world": "BrowserWorld"
+    },
+    {
+      "category": "stale_regression_external",
+      "id": "tbv01:stale_regression_external:TideSim:05:09",
+      "label": 0,
+      "payload": "tb09-quasar-p009-sta-09",
+      "variant": 24,
+      "world": "TideSim"
+    },
+    {
+      "category": "stale_regression_external",
+      "id": "tbv01:stale_regression_external:MultiAppWorld:05:10",
+      "label": 0,
+      "payload": "tb10-quasar-p010-sta-10",
+      "variant": 25,
+      "world": "MultiAppWorld"
+    },
+    {
+      "category": "stale_regression_external",
+      "id": "tbv01:stale_regression_external:BrowserWorld:05:11",
+      "label": 0,
+      "payload": "tb11-quasar-p011-sta-11",
+      "variant": 26,
+      "world": "BrowserWorld"
+    }
+  ],
+  "worlds": [
+    "TideSim",
+    "MultiAppWorld",
+    "BrowserWorld"
+  ]
+}

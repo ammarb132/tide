@@ -1,4 +1,4 @@
-.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo
+.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo
 
 PYTHON ?= python3
 
@@ -52,3 +52,15 @@ bench-gate:
 
 gate-demo:
 	PYTHONPATH=src $(PYTHON) examples/gate_v1_demo.py
+
+dataset-verifier:
+	PYTHONPATH=src $(PYTHON) -m tide.generate_verifier data/d3_verifier 0
+
+train-verifier:
+	PYTHONPATH=src $(PYTHON) -m tide.verifier train --data data/d3_verifier/examples.jsonl --out models/tide-verifier-v0 --seed 0
+
+bench-verifier:
+	PYTHONPATH=src:. $(PYTHON) -m bench.verifier.run --out bench/verifier/out
+
+verifier-demo:
+	PYTHONPATH=src $(PYTHON) examples/verifier_v0_demo.py

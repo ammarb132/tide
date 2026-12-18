@@ -2,7 +2,7 @@
 
 **An open, state-first computer-control protocol, benchmark and model family.**
 
-> **Status: Phase 0–1 + V2 full-control milestone.** Working protocol, simulator, TideBench-Web v0.1 (30 tasks), tide-d0 dataset, tide-gate v0 + tide-gate-web v0, d1-2B baseline, read-only macOS state, and the V2 stack: evented multi-surface world ledger → DAG executor → tb-parallel-v0.1 → tide-d1-dag-v0 → tide-plan-v0, wired end-to-end through `tide.live` / `tide.stream` / `tide.voice` (dry-run default), plus round-6 streaming-partial speculation with verified undo receipts (`tb-speculation-v0.1`), round-7 full-duplex local voice output (`tide.speak`, quiet by default), and round-8 stdlib ledger-delta candidate gate (`tide-gate-v1`, `tb-gate-paraphrase-v0.1`).
+> **Status: Phase 0–1 + V2 full-control milestone.** Working protocol, simulator, TideBench-Web v0.1 (30 tasks), tide-d0 dataset, tide-gate v0 + tide-gate-web v0, d1-2B baseline, read-only macOS state, and the V2 stack: evented multi-surface world ledger → DAG executor → tb-parallel-v0.1 → tide-d1-dag-v0 → tide-plan-v0, wired end-to-end through `tide.live` / `tide.stream` / `tide.voice` (dry-run default), plus round-6 streaming-partial speculation with verified undo receipts (`tb-speculation-v0.1`), round-7 full-duplex local voice output (`tide.speak`, quiet by default), round-8 stdlib ledger-delta candidate gate (`tide-gate-v1`, `tb-gate-paraphrase-v0.1`), and round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-verifier-v0.1`).
 
 Tide is the answer to one question: *can a small, local model reliably do what you ask on your Mac,
 prove it happened, and feel instant — without a screenshot, a cloud call, or a chat reply?*
@@ -305,6 +305,134 @@ TIDE_DRIFT_SOURCE=../drift PYTHONPATH=src:../drift ~/'Library/Application Suppor
 **Not exercised / not claimed:** live microphone capture (permission `not_determined`),
 duplex audio output, trained ASR/VAD models (Drift's cached Whisper base.en + stdlib energy
 VAD only), speculative execution during partials (partials remain read-only hypotheses).
+
+### Round 9: `tide-verifier-v0` — expected-diff + calibrated stdlib verifier — 2026-12-18
+
+**What it is.** An opt-in, pure-standard-library learned verifier layered
+additively over `tide.state.v0` / `tide.action.v0` / `tide.event.v0` /
+`tide.delta.v0` and the live receipt protocol. `derive_expected_diff` turns
+before-state + action into the structured expected delta for all 11 protocol
+ops across `TideSim`, `MultiAppWorld`, and `BrowserWorld`; secure
+(`secure:true`) element values are never read or emitted.
+`extract_verifier_features` compares expected vs actual delta and adds
+outcome/revision alignment, causal ledger features (own `action:*` vs
+`cause="external"`, same-key interference, benign other-key events,
+external-only changes, stale gaps), regression/collateral signals, state-only
+declarative `expect` evaluation (live `goal_view` or deterministic snapshot
+projection), and op crosses. `ablation="no_expected_diff"` strips expected-diff
+features and primary-match/mismatch crosses.
+
+`VerifierV0` is a sparse linear logistic verifier (deterministic shuffled SGD
+`seed=0`, 25 epochs, lr 0.35, l2 1e-3, prune `|w|<1e-4`, round 5 dp) with
+validation-only temperature scaling (golden-section NLL in `[0.25, 4.0]`) and
+threshold calibration (`fail` in `[.10, .50]`, `verify` in `[.50, .90]`,
+maximizing selective utility subject to `false_verified_when_deciding <= .03`
+and `abstention_rate <= .25`). `VerifierDecision` carries
+verdict/probability/confidence/abstained/reason/expected_diff/checks/latency_ms.
+Hard guardrails: `dry_run=True` always abstains with probability 0.0 and
+reason `dry_run_unverified`; `deterministic_expect=False` always returns
+`failed` (`deterministic_expect_failed`) and is never upgraded. Deterministic
+baselines `digest` and `expect_or_digest` mirror the two deterministic paths.
+CLI: `python -m tide.verifier train|eval|predict`.
+
+- **Real-Ledger dataset (`src/tide/generate_verifier.py` →
+  `data/d3_verifier/`)**: **504 examples** from real replays through
+  `Ledger(TideSim)`, `Ledger(MultiAppWorld(..., latency_scale=0.0))`, and
+  `Ledger(BrowserWorld(FakeBrowserTransport(op_delay_ms=0.0)))`; 7 families
+  (`clean_verified`, `verified_with_benign_external`,
+  `noop_silent_failure`, `wrong_target_or_effect`, `expect_mismatch`,
+  `regression_or_clobber`, `stale_external_only`), worlds TideSim 175 /
+  MultiAppWorld 167 / BrowserWorld 162, labels 231 positive / 273 negative.
+  Splits train 336 / val 86 / test_heldout 82 have **scenario-id overlap 0**
+  and **payload overlap 0**. `examples.jsonl` is 892,503 bytes (compact
+  protocol-valid `tide.state.v0` snapshots, real deltas/events); whole
+  directory 898,278 bytes (<1 MiB).
+- **Model (`models/tide-verifier-v0/`)**: `weights.json` **4,200 bytes**
+  (<30 KB), schema `tide.verifier.v0.weights`, 119 kept features, bias
+  -0.85993, temperature **0.901683**, fail threshold **0.10**, verify
+  threshold **0.50**, deterministic SHA-256
+  `ffda37611eaa1717dcf7fa27e4fba5520f72215460f791d2749e6652837a1bd5` on
+  retrain; `metrics.json` 3,112 bytes; `MODEL_CARD.md` 5,303 bytes. Val NLL
+  **0.035415 → 0.034874**, val accuracy 0.988372; test_heldout accuracy
+  **0.987805**, F1 0.987013, false-verified-when-deciding **0.025641**,
+  abstention 0; train accuracy 0.991071.
+- **Additive integration (defaults unchanged)**: `NodeResult.verifier`
+  (omitted when None, propagated by `run_plan`);
+  `LedgerExecutor`/`run_plan_on_ledger` accept `verifier=None,
+  verifier_mode="advisory"`, capture before-state only when active, run the
+  verifier in feedback with exception isolation; **advisory** never changes
+  `verified`/`ok`, **strict** is downgrade-only (`verified=True` +
+  non-abstained `verdict=="failed"` → `verified=False`,
+  `error="learned verifier rejected state delta"`), never upgrading a failed
+  deterministic `expect`. `NodeReceipt.verifier` / `TurnReceipt.verifier` are
+  omitted when None; `DriftLedgerExecutor` scores only live executed nodes
+  (never dry-run/refused/ask/cancelled); `LiveSession` aggregates
+  `{mode,version,scored_nodes,verified_count,failed_count,abstained_count,
+  mean_probability,mean_latency_ms,deterministic_disagreements}` into
+  `TurnReceipt.verifier`, and `status()` adds `verifier`. CLI
+  `python -m tide.live` adds `--verifier {off,advisory,strict}` (default off)
+  and `--verifier-model` (default `models/tide-verifier-v0`). Lazy `tide`
+  exports: `ExpectedDiff`, `VerifierDecision`, `VerifierV0`,
+  `DeterministicVerifierBaseline`, `VERIFIER_MODES`, `VERIFIER_ERROR`,
+  `derive_expected_diff`, `extract_verifier_features`.
+- **Locked held-out benchmark `tb-verifier-v0.1`**
+  (`bench/verifier/{tasks.json,run.py,README.md,out/}`): **72 scenarios**
+  (12 each × 6 categories, all 3 worlds, ids `tbv01:...` and separate
+  `quasar` payload bank strictly disjoint from `data/d3_verifier`). Four arms
+  on identical fresh Ledger replays; the `no_expected_diff` arm is retrained
+  at benchmark time on `data/d3_verifier` train, calibrated only on val.
+  Output (`summary.csv`, `results.csv`, `results.json`, `traces.jsonl`) is
+  **150,084 bytes** (≤350 KB).
+
+| arm | raw acc | F1 | false verified rate | abstention | precision deciding | false verified deciding | ECE | Brier | p50 ms | p90 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `deterministic-digest` | 0.500000 | 0.571429 | 0.750000 | 0.000000 | 0.500000 | 0.600000 | 0.500000 | 0.500000 | 0.003250 | 0.006591 |
+| `deterministic-expect-fallback` | 0.666667 | 0.666667 | 0.500000 | 0.000000 | 0.666667 | 0.500000 | 0.333333 | 0.333333 | 0.003041 | 0.011621 |
+| `verifier-v0-no-expected-diff` | 0.916667 | 0.880000 | 0.083333 | 0.000000 | 0.916667 | 0.153846 | 0.057829 | 0.060115 | 0.021563 | 0.031529 |
+| **`tide-verifier-v0`** | **1.000000** | **1.000000** | **0.000000** | 0.000000 | **1.000000** | **0.000000** | **0.009066** | **0.000444** | **0.018084** | **0.028580** |
+
+All 8 boolean criteria in `results.json.criteria` are true: accuracy gain
+over digest **+0.500000** (≥0.20) and lower false-verified rate (0.0 vs
+0.75); accuracy gain over expect-fallback **+0.333333** (≥0.15); beats the
+`no_expected_diff` ablation on `wrong_target_or_effect` (**1.000000 vs
+0.666667**, +0.333333); precision deciding 1.0 ≥ raw acc 1.0;
+false-verified deciding 0.0 ≤ 0.05; latency p90 **0.028580 ms** < 10 ms.
+Per-category raw accuracy for verifier-v0: `clean_verified` 1.0,
+`benign_external_concurrent` 1.0, `noop_silent_failure` 1.0,
+`wrong_target_or_effect` 1.0, `expect_mismatch` 1.0,
+`stale_regression_external` 1.0.
+- **Demo / Makefile / tests**: `examples/verifier_v0_demo.py` (pure stdlib
+  offline: clean multi-step with advisory `LedgerExecutor`, digest-trapping
+  wrong-target/wrong-text, benign other-surface external vs stale
+  external-only, live additive receipts + dry-run/strict safety);
+  Makefile adds `dataset-verifier`, `train-verifier`, `bench-verifier`,
+  `verifier-demo` (+ `.PHONY`); `tests/test_verifier.py` **27 tests, 0 skips**;
+  docs updated (`docs/PROTOCOL.md` §6.6, `docs/V2_FULL_CONTROL.md` Sprint 4
+  verifier item checked).
+
+**Verification observed (this round):** compileall clean; dataset dir
+898,278 bytes with 504 examples/all 3 worlds/all 7 families/overlap 0;
+weights 4,200 bytes and identical SHA-256 on retrain; val NLL
+0.035415→0.034874, test accuracy 0.987805, false-verified deciding 0.025641;
+benchmark all criteria true and out 150,084 bytes; eval + demo +
+`tide.live --sim --request "open notes" --verifier advisory` exit 0, dry-run
+mode with node `verified:false` and turn verifier `scored_nodes:0`; stock
+`python3 -m unittest discover -s tests -q` **471 OK, skipped=17** (only the
+17 pre-existing optional skips); Ghosthand venv + `TIDE_DRIFT_SOURCE=../drift`
+**471 OK, skipped=2**; combined new artifacts `data/d3_verifier` (898,278) +
+`models/tide-verifier-v0` (12,615) + `bench/verifier/out` (150,084) =
+**1,060,977 bytes (~1.01 MiB)** < 2 MiB; `pyproject.toml` unchanged;
+sibling `../drift` untouched (27 pre-existing dirty entries).
+
+**Honest limits.** All training/evaluation/benchmark worlds are synthetic and
+deterministic (`TideSim`, `MultiAppWorld`, `BrowserWorld` with
+`FakeBrowserTransport(op_delay_ms=0.0)`); payloads/families/templates and the
+72-scenario locked benchmark were authored in the same round and are small
+and in-family. The model is a 119-feature sparse linear logistic scorer, not
+a neural VLM or 0.1–0.3B foundation verifier, and this round does not land
+live macOS action/read-back generalization, real Chromium benchmark claims,
+planner SFT, audio encoder, live microphone, or automatic repair loops.
+Latencies are in-process stdlib milliseconds on this host.
 
 ### Round 8: `tide-gate-v1` — stdlib ledger-delta candidate gate — 2026-12-18
 

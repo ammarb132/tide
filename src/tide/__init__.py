@@ -142,6 +142,19 @@ def __getattr__(name: str):
         from . import candidates
 
         return getattr(candidates, name)
+    if name in (
+        "ExpectedDiff",
+        "VerifierDecision",
+        "VerifierV0",
+        "DeterministicVerifierBaseline",
+        "VERIFIER_MODES",
+        "VERIFIER_ERROR",
+        "derive_expected_diff",
+        "extract_verifier_features",
+    ):
+        from . import verifier
+
+        return getattr(verifier, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
@@ -236,5 +249,13 @@ __all__ = [
     "candidate_actions_v1",
     "candidate_features_v1",
     "extract_text_v1",
+    "ExpectedDiff",
+    "VerifierDecision",
+    "VerifierV0",
+    "DeterministicVerifierBaseline",
+    "VERIFIER_MODES",
+    "VERIFIER_ERROR",
+    "derive_expected_diff",
+    "extract_verifier_features",
     "__version__",
 ]
