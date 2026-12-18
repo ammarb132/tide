@@ -205,6 +205,21 @@ def __getattr__(name: str):
         from . import critic
 
         return getattr(critic, name)
+    if name in (
+        "WorldModelV0",
+        "TransitionPrediction",
+        "PlanRolloutPrediction",
+        "UndoConsequencePrediction",
+        "AnalyticWorldBaseline",
+        "FlatWorldBaseline",
+        "WORLD_MODEL_SCHEMA",
+        "WORLD_MODEL_MODES",
+        "UNDO_CLASSES",
+        "DELTA_CLASSES",
+    ):
+        from . import world_model
+
+        return getattr(world_model, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
@@ -337,5 +352,15 @@ __all__ = [
     "CRITIC_SCHEMA",
     "deterministic_critic_check",
     "extract_critic_features",
+    "WorldModelV0",
+    "TransitionPrediction",
+    "PlanRolloutPrediction",
+    "UndoConsequencePrediction",
+    "AnalyticWorldBaseline",
+    "FlatWorldBaseline",
+    "WORLD_MODEL_SCHEMA",
+    "WORLD_MODEL_MODES",
+    "UNDO_CLASSES",
+    "DELTA_CLASSES",
     "__version__",
 ]

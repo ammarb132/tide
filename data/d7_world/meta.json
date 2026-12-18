@@ -1,0 +1,374 @@
+{
+ "counts": {
+  "plan_groups": 90,
+  "plans": 270,
+  "states": 66,
+  "test_heldout_plans": 45,
+  "test_heldout_transitions": 82,
+  "train_plans": 180,
+  "train_transitions": 497,
+  "transition_groups": 237,
+  "transitions": 674,
+  "val_plans": 45,
+  "val_transitions": 95
+ },
+ "delta_class_counts": {
+  "app_focus": 14,
+  "error": 150,
+  "focus_elem": 49,
+  "noop": 65,
+  "note_clear": 12,
+  "open_app": 33,
+  "page_nav": 114,
+  "placement": 57,
+  "scroll": 88,
+  "state_flag": 3,
+  "text_append": 71,
+  "undo_restore": 18
+ },
+ "delta_class_counts_by_split": {
+  "test_heldout": {
+   "app_focus": 5,
+   "error": 19,
+   "focus_elem": 13,
+   "noop": 5,
+   "note_clear": 1,
+   "open_app": 1,
+   "page_nav": 11,
+   "placement": 2,
+   "scroll": 8,
+   "text_append": 12,
+   "undo_restore": 5
+  },
+  "train": {
+   "app_focus": 9,
+   "error": 112,
+   "focus_elem": 33,
+   "noop": 52,
+   "note_clear": 10,
+   "open_app": 28,
+   "page_nav": 96,
+   "placement": 45,
+   "scroll": 61,
+   "state_flag": 3,
+   "text_append": 43,
+   "undo_restore": 5
+  },
+  "val": {
+   "error": 19,
+   "focus_elem": 3,
+   "noop": 8,
+   "note_clear": 1,
+   "open_app": 4,
+   "page_nav": 7,
+   "placement": 10,
+   "scroll": 19,
+   "text_append": 16,
+   "undo_restore": 8
+  }
+ },
+ "families": {
+  "boundary_and_noop": {
+   "by_split": {
+    "test_heldout": 14,
+    "train": 84,
+    "val": 17
+   },
+   "by_world": {
+    "BrowserWorld": 30,
+    "MultiAppWorld": 44,
+    "TideSim": 41
+   },
+   "rows": 115
+  },
+  "clean_state_dynamics": {
+   "by_split": {
+    "test_heldout": 25,
+    "train": 142,
+    "val": 33
+   },
+   "by_world": {
+    "BrowserWorld": 83,
+    "MultiAppWorld": 66,
+    "TideSim": 51
+   },
+   "rows": 200
+  },
+  "expect_and_target_errors": {
+   "by_split": {
+    "test_heldout": 17,
+    "train": 112,
+    "val": 19
+   },
+   "by_world": {
+    "BrowserWorld": 53,
+    "MultiAppWorld": 51,
+    "TideSim": 44
+   },
+   "rows": 148
+  },
+  "external_interference": {
+   "by_split": {
+    "test_heldout": 10,
+    "train": 53,
+    "val": 9
+   },
+   "by_world": {
+    "BrowserWorld": 22,
+    "MultiAppWorld": 24,
+    "TideSim": 26
+   },
+   "rows": 72
+  },
+  "safety_walls": {
+   "by_split": {
+    "test_heldout": 6,
+    "train": 44,
+    "val": 5
+   },
+   "by_world": {
+    "BrowserWorld": 25,
+    "MultiAppWorld": 17,
+    "TideSim": 13
+   },
+   "rows": 55
+  },
+  "undo_and_reversibility": {
+   "by_split": {
+    "test_heldout": 10,
+    "train": 62,
+    "val": 12
+   },
+   "by_world": {
+    "BrowserWorld": 28,
+    "MultiAppWorld": 32,
+    "TideSim": 24
+   },
+   "rows": 84
+  }
+ },
+ "files": {
+  "plans.jsonl": {
+   "bytes": 342185,
+   "sha256": "6db155ca489d9bffff39a67fc1c3286f1eced01a08f76fd4c79b52833ee229d3"
+  },
+  "states.jsonl": {
+   "bytes": 73184,
+   "sha256": "c5bbb847594abc7c0a2c10195c22ed97a2e5f942d2284b9f653e7c0b4bdb8212"
+  },
+  "transitions.jsonl": {
+   "bytes": 500749,
+   "sha256": "c8b0e0a11208ff8076bb930cb3067db8d85c8049cceab6d16af4b14209d15010"
+  }
+ },
+ "generator": "tide.generate_world",
+ "leakage": {
+  "audit_units": [
+   "scenario_group_id",
+   "payload_token + text payloads",
+   "template"
+  ],
+  "payload_overlap": 0,
+  "scenario_group_overlap": 0,
+  "split_group_counts": {
+   "test_heldout": 49,
+   "train": 229,
+   "val": 49
+  },
+  "split_payload_counts": {
+   "test_heldout": 63,
+   "train": 307,
+   "val": 70
+  },
+  "split_template_counts": {
+   "test_heldout": 49,
+   "train": 229,
+   "val": 49
+  },
+  "template_overlap": 0
+ },
+ "limitations": [
+  "Synthetic deterministic worlds only (TideSim, MultiAppWorld, BrowserWorld).",
+  "Undo ground truth replays compute_inverse_action (or undo after notes.new) on a fresh ledger.",
+  "BrowserWorld never restores exact hashes because bookkeeping counters change; its inverse cases are partial_reversible.",
+  "Undo stack depth is estimated from recent ledger history (5-transition window).",
+  "Plan labels use key-aware stale-rev semantics; the strict conductor executor is globally rev-based unless own-action events reconcile."
+ ],
+ "name": "d7_world",
+ "plan_error_detection_entries": {
+  "criterion": "tide-world-v0 detects plan errors (not plan_ok) with F1 on holdout",
+  "note": "labels come from real Ledger replays, including key-aware stale-rev semantics"
+ },
+ "plan_ok_counts": {
+  "False": 144,
+  "True": 126
+ },
+ "plan_ok_counts_by_split": {
+  "test_heldout": {
+   "False": 23,
+   "True": 22
+  },
+  "train": {
+   "False": 95,
+   "True": 85
+  },
+  "val": {
+   "False": 26,
+   "True": 19
+  }
+ },
+ "schema": "tide.world.dataset.v0",
+ "secure_policy": "secure:true element values are never read/hashed/stored; state pool drops them (value=None) and audits that none leak",
+ "secure_value_leaks": 0,
+ "seed": 0,
+ "size_bytes": 927387,
+ "splits": {
+  "test_heldout": {
+   "families_present": [
+    "boundary_and_noop",
+    "clean_state_dynamics",
+    "expect_and_target_errors",
+    "external_interference",
+    "safety_walls",
+    "undo_and_reversibility"
+   ],
+   "plans": 45,
+   "transitions": 82,
+   "worlds_present": [
+    "BrowserWorld",
+    "MultiAppWorld",
+    "TideSim"
+   ]
+  },
+  "train": {
+   "families_present": [
+    "boundary_and_noop",
+    "clean_state_dynamics",
+    "expect_and_target_errors",
+    "external_interference",
+    "safety_walls",
+    "undo_and_reversibility"
+   ],
+   "plans": 180,
+   "transitions": 497,
+   "worlds_present": [
+    "BrowserWorld",
+    "MultiAppWorld",
+    "TideSim"
+   ]
+  },
+  "val": {
+   "families_present": [
+    "boundary_and_noop",
+    "clean_state_dynamics",
+    "expect_and_target_errors",
+    "external_interference",
+    "safety_walls",
+    "undo_and_reversibility"
+   ],
+   "plans": 45,
+   "transitions": 95,
+   "worlds_present": [
+    "BrowserWorld",
+    "MultiAppWorld",
+    "TideSim"
+   ]
+  }
+ },
+ "state_encoding": "tide.world.state.compact.v0",
+ "undo_class_counts": {
+  "exact_reversible": 121,
+  "irreversible": 276,
+  "noop": 215,
+  "partial_reversible": 62
+ },
+ "undo_class_counts_by_split": {
+  "test_heldout": {
+   "exact_reversible": 9,
+   "irreversible": 42,
+   "noop": 24,
+   "partial_reversible": 7
+  },
+  "train": {
+   "exact_reversible": 99,
+   "irreversible": 200,
+   "noop": 164,
+   "partial_reversible": 34
+  },
+  "val": {
+   "exact_reversible": 13,
+   "irreversible": 34,
+   "noop": 27,
+   "partial_reversible": 21
+  }
+ },
+ "world_model": "tide-world-v0",
+ "worlds": {
+  "BrowserWorld": {
+   "families": [
+    "boundary_and_noop",
+    "clean_state_dynamics",
+    "expect_and_target_errors",
+    "external_interference",
+    "safety_walls",
+    "undo_and_reversibility"
+   ],
+   "plans": 90,
+   "plans_by_split": {
+    "test_heldout": 15,
+    "train": 60,
+    "val": 15
+   },
+   "transitions": 241,
+   "transitions_by_split": {
+    "test_heldout": 29,
+    "train": 171,
+    "val": 41
+   }
+  },
+  "MultiAppWorld": {
+   "families": [
+    "boundary_and_noop",
+    "clean_state_dynamics",
+    "expect_and_target_errors",
+    "external_interference",
+    "safety_walls",
+    "undo_and_reversibility"
+   ],
+   "plans": 90,
+   "plans_by_split": {
+    "test_heldout": 15,
+    "train": 60,
+    "val": 15
+   },
+   "transitions": 234,
+   "transitions_by_split": {
+    "test_heldout": 30,
+    "train": 173,
+    "val": 31
+   }
+  },
+  "TideSim": {
+   "families": [
+    "boundary_and_noop",
+    "clean_state_dynamics",
+    "expect_and_target_errors",
+    "external_interference",
+    "safety_walls",
+    "undo_and_reversibility"
+   ],
+   "plans": 90,
+   "plans_by_split": {
+    "test_heldout": 15,
+    "train": 60,
+    "val": 15
+   },
+   "transitions": 199,
+   "transitions_by_split": {
+    "test_heldout": 23,
+    "train": 153,
+    "val": 23
+   }
+  }
+ }
+}

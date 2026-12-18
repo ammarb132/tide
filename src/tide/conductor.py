@@ -33,7 +33,7 @@ from .browser import (
     chromium_probe,
 )
 from .candidates import ledger_context_from_ledger
-from .critic import CRITIC_MODES, CriticV0
+from .critic import CRITIC_MODES, CriticV0, deterministic_critic_check
 from .drift_engine import DriftEngine
 from .executor import (
     DESTRUCTIVE_ERROR,
@@ -81,6 +81,7 @@ from .timeline import Clock
 from .verifier import VERIFIER_MODES, VerifierV0
 from .voice import WavAudioSource, mic_permission, probe as voice_probe
 from .world import MultiAppWorld
+from .world_model import WORLD_MODEL_MODES, WorldModelV0
 
 __all__ = [
     "DEFAULT_PROFILE",
@@ -102,6 +103,7 @@ _MODELS = (
     ("tide-verifier-v0", "models/tide-verifier-v0/weights.json"),
     ("tide-intent-v0", "models/tide-intent-v0/weights.json"),
     ("tide-critic-v0", "models/tide-critic-v0/weights.json"),
+    ("tide-world-v0", "models/tide-world-v0/weights.json"),
 )
 # Hard policy: local neural TTS only.  These are never spoken by Tide.
 BUILTIN_TTS_NAMES = ("say", "macos", "mac_say", "nsspeech", "avspeech", "system")
@@ -159,6 +161,8 @@ class ConductorConfig:
     stream_intent_model: str | None = None
     critic: str = "off"
     critic_model: str | None = None
+    world_model: str = "off"
+    world_model_path: str | None = None
     profile: str | None = None
 
     def __getitem__(self, key: str) -> Any:
@@ -192,6 +196,9 @@ class ConductorConfig:
         if _norm_speak(self.critic) not in CRITIC_MODES:
             raise ValueError(f"critic must be one of {', '.join(CRITIC_MODES)}")
         object.__setattr__(self, "critic", _norm_speak(self.critic))
+        if _norm_speak(self.world_model) not in WORLD_MODEL_MODES:
+            raise ValueError(f"world_model must be one of {', '.join(WORLD_MODEL_MODES)}")
+        object.__setattr__(self, "world_model", _norm_speak(self.world_model))
         if isinstance(self.max_parallel, bool) or not isinstance(self.max_parallel, int) or self.max_parallel < 1:
             raise ValueError("max_parallel must be an integer >= 1")
         try:
@@ -337,6 +344,8 @@ class CascadeDecision:
     latency_ms: float = 0.0
     # Round 13 additive: critic decision (omitted when None).
     critic: dict | None = None
+    # Round 14 additive: world-model payload (omitted when None).
+    world_model: dict | None = None
 
     def to_dict(self) -> dict:
         out = {
@@ -355,6 +364,8 @@ class CascadeDecision:
         }
         if self.critic is not None:
             out["critic"] = copy.deepcopy(self.critic)
+        if self.world_model is not None:
+            out["world_model"] = copy.deepcopy(self.world_model)
         return out
 
 
@@ -450,17 +461,23 @@ class ConductorCascade:
 
     def __init__(self, gate=None, planner=None, *, l0_enabled: bool = True,
                  gate_fastpath_min_conf: float = 0.75,
-                 critic_mode: str = "off", critic=None):
+                 critic_mode: str = "off", critic=None,
+                 world_model=None, world_model_mode: str = "off"):
         if critic_mode not in CRITIC_MODES:
             raise ValueError(f"critic_mode must be one of {', '.join(CRITIC_MODES)}")
         if critic_mode != "off" and critic is None:
             raise ValueError("critic mode requires a loaded CriticV0 model")
+        wm_mode = str(world_model_mode or "off").strip().lower()
+        if wm_mode not in WORLD_MODEL_MODES:
+            raise ValueError(f"world_model_mode must be one of {', '.join(WORLD_MODEL_MODES)}")
         self.gate = gate
         self.planner = planner
         self.l0_enabled = bool(l0_enabled)
         self.gate_fastpath_min_conf = float(gate_fastpath_min_conf)
         self.critic_mode = critic_mode
         self.critic = critic
+        self.world_model = world_model
+        self.world_model_mode = wm_mode
 
     def _planner_v1(self) -> bool:
         pl = self.planner
@@ -478,6 +495,8 @@ class ConductorCascade:
             except Exception:
                 ctx = None
         world = detect_world(state)
+        lookahead = bool(self.world_model is not None and self.world_model_mode == "lookahead")
+        wm_active = bool(self.world_model is not None and self.world_model_mode != "off")
 
         critic_state: dict[str, Any] = {"pd": None}
 
@@ -488,6 +507,17 @@ class ConductorCascade:
                 return a is not b
 
         def finish(plan: dict, source: str, stage: str, reason: str, **kw: Any) -> CascadeDecision:
+            wm_meta = kw.pop("world_model", None)
+            wm_mode = self.world_model_mode if self.world_model is not None else "off"
+
+            def _wm_attach(plan_obj: Any, stage_name: str, meta: Any) -> dict | None:
+                if not wm_active or stage_name == "safety_refusal":
+                    return None
+                m = dict(meta or {})
+                if wm_mode == "lookahead" and stage_name != "world_lookahead":
+                    m["lookahead_reranked"] = False
+                return self._world_payload(state, plan_obj, ctx, mode=wm_mode, meta=m)
+
             critic_meta: dict[str, Any] | None = None
             if (self.critic is not None and self.critic_mode != "off"
                     and stage != "safety_refusal"):
@@ -515,7 +545,9 @@ class ConductorCascade:
                                     plan=fb_plan, planner_source=fb_source,
                                     selected_stage="critic_fallback", reason="critic_fallback",
                                     latency_ms=(time.perf_counter() - t0) * 1000.0,
-                                    critic=critic_meta, **kw,
+                                    critic=critic_meta,
+                                    world_model=_wm_attach(fb_plan, "critic_fallback", wm_meta),
+                                    **kw,
                                 )
                     q = (f"I paused before running that plan ({dec.reason}). "
                          "Could you confirm or clarify what you want?")
@@ -527,12 +559,16 @@ class ConductorCascade:
                         plan=ask_plan, planner_source=ask_source,
                         selected_stage=ask_source, reason=dec.reason,
                         latency_ms=(time.perf_counter() - t0) * 1000.0,
-                        critic=dec.to_dict(), **kw,
+                        critic=dec.to_dict(),
+                        world_model=_wm_attach(ask_plan, "critic_veto", wm_meta),
+                        **kw,
                     )
             return CascadeDecision(
                 plan=plan, planner_source=source, selected_stage=stage,
                 reason=reason, latency_ms=(time.perf_counter() - t0) * 1000.0,
-                critic=critic_meta, **kw,
+                critic=critic_meta,
+                world_model=_wm_attach(plan, stage, wm_meta),
+                **kw,
             )
 
         # Stage 0 — safety pre-check: empty utterance or destructive intent.
@@ -548,12 +584,15 @@ class ConductorCascade:
             return finish(plan, "refusal", "safety_refusal", "destructive_intent")
 
         # Stage 1 — L0 grounded fast path (skipped for multi-tab BrowserWorld).
+        l0_cand: dict | None = None
         if self.l0_enabled and world != "BrowserWorld":
             l0 = plan_l0(text, state, rev=rev)
             if isinstance(l0, dict) and not validate_plan_dict(l0) and not _is_ask_only(l0):
                 l0 = copy.deepcopy(l0)
                 l0["planner_source"] = "l0"
-                return finish(l0, "l0", "l0", "l0_grounded", l0_matched=True)
+                if not lookahead:
+                    return finish(l0, "l0", "l0", "l0_grounded", l0_matched=True)
+                l0_cand = l0
 
         # Stage 2 — gate v1 and planner v0/v1 with real LedgerContext.
         gd = None
@@ -647,7 +686,19 @@ class ConductorCascade:
                           f"planner_safety:{pd.reason or safety_notes or 'safety_refusal'}", **p_meta)
 
         # Rule 2 — multi-step / multi-surface / BrowserWorld / ledger DAG dominance.
-        if planner_confident:
+        g_op = (str((getattr(gd, "action", None) or {}).get("op", ""))
+                if gd is not None else "")
+        gplan_cand = None
+        if gd is not None and not gate_abstained and g_op not in ("ask", "done"):
+            gp, _gerrs = _gate_plan(gd, state, rev)
+            if gp is not None:
+                gplan_cand = gp
+        initial: tuple[dict, str, str, str] | None = None
+        # Round 14 additive: in lookahead mode keep the L0 candidate as the
+        # initially selected plan but still evaluate the Stage-2 proposals.
+        if lookahead and l0_cand is not None:
+            initial = (l0_cand, "l0", "l0", "l0_grounded")
+        if initial is None and planner_confident:
             nodes = pd.plan.get("nodes") if isinstance(pd.plan.get("nodes"), list) else []
             gate_low = bool(gd is None or gate_abstained or (gate_confidence or 0.0) < self.gate_fastpath_min_conf)
             if len(nodes) > 1 or pd.world == "BrowserWorld" or gate_low:
@@ -655,33 +706,147 @@ class ConductorCascade:
                 plan.setdefault("planner_source", "tide-plan-v1" if pd.is_v1 else "planner")
                 src = str(plan.get("planner_source") or ("tide-plan-v1" if pd.is_v1 else "planner"))
                 stage = "planner_v1" if pd.is_v1 else "planner_v0"
-                return finish(plan, src, stage, "planner_dag_dominance", **p_meta)
+                if not lookahead:
+                    return finish(plan, src, stage, "planner_dag_dominance", **p_meta)
+                initial = (plan, src, stage, "planner_dag_dominance")
 
         # Rule 3 — single-step paraphrase gate fast path.
-        if gate_confident:
-            gplan, _gerrs = _gate_plan(gd, state, rev)
-            if gplan is not None:
-                return finish(gplan, "gate_v1", "gate_v1", "gate_fastpath", **p_meta)
+        if initial is None and gate_confident and gplan_cand is not None:
+            if not lookahead:
+                return finish(gplan_cand, "gate_v1", "gate_v1", "gate_fastpath", **p_meta)
+            initial = (gplan_cand, "gate_v1", "gate_v1", "gate_fastpath")
 
         # Rule 4 — fallback: confident planner, then confident gate, then abstain.
-        if planner_confident:
+        if initial is None and planner_confident:
             plan = copy.deepcopy(pd.plan)
             plan.setdefault("planner_source", "tide-plan-v1" if pd.is_v1 else "planner")
             src = str(plan.get("planner_source") or ("tide-plan-v1" if pd.is_v1 else "planner"))
-            return finish(plan, src, "planner_v1" if pd.is_v1 else "planner_v0",
-                          "planner_fallback", **p_meta)
-        if gd is not None and not gate_abstained and str((getattr(gd, "action", None) or {}).get("op", "")) not in ("ask", "done"):
-            gplan, _gerrs = _gate_plan(gd, state, rev)
-            if gplan is not None:
-                return finish(gplan, "gate_v1", "gate_v1", "gate_fallback", **p_meta)
-        reason = "gate_abstained" if gate_abstained else ("gate_off" if gd is None else "low_confidence")
-        if gate_error:
-            reason += f":{gate_error}"
-        if planner_error:
-            reason += f":planner_error:{planner_error}"
-        plan = _safe_ask("I am not confident enough to act on that. What should I do?", rev=rev,
-                         notes="abstention")
-        return finish(plan, "refusal", "abstain", reason, **p_meta)
+            stage = "planner_v1" if pd.is_v1 else "planner_v0"
+            if not lookahead:
+                return finish(plan, src, stage, "planner_fallback", **p_meta)
+            initial = (plan, src, stage, "planner_fallback")
+        if initial is None and gplan_cand is not None:
+            if not lookahead:
+                return finish(gplan_cand, "gate_v1", "gate_v1", "gate_fallback", **p_meta)
+            initial = (gplan_cand, "gate_v1", "gate_v1", "gate_fallback")
+        if initial is None:
+            reason = "gate_abstained" if gate_abstained else ("gate_off" if gd is None else "low_confidence")
+            if gate_error:
+                reason += f":{gate_error}"
+            if planner_error:
+                reason += f":planner_error:{planner_error}"
+            plan = _safe_ask("I am not confident enough to act on that. What should I do?", rev=rev,
+                             notes="abstention")
+            if not lookahead:
+                return finish(plan, "refusal", "abstain", reason, **p_meta)
+            return finish(plan, "refusal", "abstain", reason, **p_meta)
+
+        plan0, source0, stage0, reason0 = initial
+        wm_meta: dict[str, Any] | None = None
+        if lookahead:
+            initial_stage0 = stage0
+            raw: list[tuple[dict, str, str]] = [(plan0, source0, stage0)]
+            if l0_cand is not None:
+                raw.append((l0_cand, "l0", "l0"))
+            if pd is not None and planner_confident and isinstance(pd.plan, dict):
+                pp = copy.deepcopy(pd.plan)
+                pp.setdefault("planner_source", "tide-plan-v1" if pd.is_v1 else "planner")
+                raw.append((pp, str(pp.get("planner_source")),
+                            "planner_v1" if pd.is_v1 else "planner_v0"))
+            if gplan_cand is not None:
+                raw.append((copy.deepcopy(gplan_cand), "gate_v1", "gate_v1"))
+            cands: list[dict[str, Any]] = []
+            seen: set[str] = set()
+            for p, s, stg in raw:
+                try:
+                    key = json.dumps(p, sort_keys=True, separators=(",", ":"))
+                except Exception:
+                    continue
+                if key in seen:
+                    continue
+                seen.add(key)
+                safe = False
+                try:
+                    safe = bool(
+                        isinstance(p, dict) and not _is_ask_only(p) and not is_safe_ask_plan(p)
+                        and not validate_plan_dict(p)
+                        and deterministic_critic_check(
+                            p, state, ledger_ctx=ctx, utterance=text)[0]
+                    )
+                except Exception:
+                    safe = False
+                cands.append({"plan": p, "source": s, "stage": stg, "safe": safe})
+            try:
+                ranked = self.world_model.rank_plans(
+                    state, [c["plan"] for c in cands], ledger_ctx=ctx)
+                pred_by = {i: pr for i, pr in ranked}
+                init_pred = pred_by[0]
+                margin = float(getattr(self.world_model, "lookahead_margin", 0.05) or 0.0)
+                chosen = 0
+                for i, pr in ranked:
+                    if i == 0 or not cands[i]["safe"]:
+                        continue
+                    if pr.error_detected:
+                        continue
+                    gain = float(pr.p_plan_ok) - float(init_pred.p_plan_ok)
+                    if gain > 0.0 and gain + 1e-9 >= margin:
+                        chosen = i
+                        break
+                if chosen != 0:
+                    plan0 = cands[chosen]["plan"]
+                    source0 = cands[chosen]["source"]
+                    stage0 = "world_lookahead"
+                    reason0 = "world_lookahead_reranked"
+                sel_pred = pred_by[chosen]
+                wm_meta = {
+                    "mode": "lookahead",
+                    "lookahead_reranked": bool(chosen != 0),
+                    "initial_stage": str(initial_stage0),
+                    "initial_p_plan_ok": round(float(init_pred.p_plan_ok), 6),
+                    "selected_p_plan_ok": round(float(sel_pred.p_plan_ok), 6),
+                    "candidates_evaluated": len(cands),
+                }
+                if chosen == 0 and source0 == "l0":
+                    p_meta["l0_matched"] = True
+            except Exception as exc:
+                # Isolated failure: keep the normal selection untouched.
+                wm_meta = {"mode": "lookahead", "error": f"{type(exc).__name__}: {exc}"}
+        return finish(plan0, source0, stage0, reason0, world_model=wm_meta, **p_meta)
+
+    def _world_payload(self, state: Any, plan: Any, ctx: Any, *,
+                       mode: str | None = None, meta: dict[str, Any] | None = None) -> dict | None:
+        """Compact, JSON-safe world-model receipt payload (never raises)."""
+        wm_mode = self.world_model_mode if mode is None else str(mode)
+        if self.world_model is None or wm_mode == "off":
+            return None
+        try:
+            rollout = self.world_model.rollout_plan(state, plan, ledger_ctx=ctx,
+                                                    include_steps=True)
+            payload = rollout.to_receipt_dict()
+            payload["mode"] = wm_mode
+            if wm_mode == "lookahead":
+                payload.setdefault("lookahead_reranked", False)
+                payload["initial_stage"] = str((meta or {}).get("initial_stage") or "selected")
+                payload["initial_p_plan_ok"] = round(
+                    float((meta or {}).get("initial_p_plan_ok", payload.get("p_plan_ok", 0.0))), 6)
+                payload["selected_p_plan_ok"] = round(float(rollout.p_plan_ok), 6)
+                payload["candidates_evaluated"] = int((meta or {}).get("candidates_evaluated", 1) or 1)
+                payload["rollout"] = rollout.to_receipt_dict()
+            if meta:
+                for k, v in meta.items():
+                    if v is not None:
+                        payload[k] = copy.deepcopy(v)
+            return payload
+        except Exception as exc:
+            base: dict[str, Any] = {
+                "schema": "tide.world.v0", "model_version": "tide-world-v0",
+                "mode": wm_mode, "error": f"{type(exc).__name__}: {exc}",
+            }
+            if meta:
+                for k, v in meta.items():
+                    if v is not None:
+                        base[k] = copy.deepcopy(v)
+            return base
 
 
 @dataclass
@@ -1102,7 +1267,8 @@ class TideConductor(_LiveSessionBase):
                  allow_destructive: bool | None = None,
                  max_parallel: int | None = None,
                  browser_transport: Any = None,
-                 stream_intent: Any = None):
+                 stream_intent: Any = None,
+                 world_model: Any = None):
         cfg = config if config is not None else profile_config(DEFAULT_PROFILE)
         if not isinstance(cfg, ConductorConfig):
             raise TypeError("config must be a ConductorConfig")
@@ -1260,10 +1426,21 @@ class TideConductor(_LiveSessionBase):
         if cfg.critic != "off":
             critic_obj = CriticV0.load(_model_path(cfg.critic_model, "models/tide-critic-v0"))
         self._critic_obj = critic_obj
+        # Forward-dynamics world model (Round 14; off by default so legacy
+        # behaviour and receipt shapes stay byte-identical).
+        world_model_obj: Any = None
+        if cfg.world_model != "off":
+            world_model_obj = (
+                world_model if world_model is not None else
+                WorldModelV0.load(_model_path(
+                    cfg.world_model_path, "models/tide-world-v0/weights.json"))
+            )
+        self._world_model_obj = world_model_obj
         self.cascade = ConductorCascade(
             gate=gate, planner=planner, l0_enabled=bool(cfg.l0_enabled),
             gate_fastpath_min_conf=float(cfg.gate_fastpath_min_conf),
             critic_mode=cfg.critic, critic=critic_obj,
+            world_model=world_model_obj, world_model_mode=cfg.world_model,
         )
 
         # ---- super (LiveSession) for voice/speculation base --------------
@@ -1312,6 +1489,9 @@ class TideConductor(_LiveSessionBase):
         # LiveSession set these; make sure the conductor-facing speculator uses
         # the wrapper's engine (already set on the wrapper itself).
         self.engine = engine_obj if self.world_kind == "mac" else super_engine
+        if self.speculator is not None and world_model_obj is not None:
+            self.speculator._world_model = world_model_obj
+            self.speculator._world_model_gate = bool(cfg.world_model == "lookahead")
 
     # -- cascade planning hooks used by StreamIntentBuffer/Speculator -----
     def _cascade_decide(self, text: str, state: dict, *, rev: int | None = None,
@@ -1410,6 +1590,11 @@ class TideConductor(_LiveSessionBase):
             nodes=[], refusals=refs, undo_stack=list(self.undo_stack), clock=clock.to_record(),
             end_of_speech_to_first_effect_ms=None, partials_seen=0, voice=None,
             speculation=None, speech=None, cascade=cascade, critic=critic,
+            world_model=(
+                copy.deepcopy(cascade.get("world_model"))
+                if isinstance(cascade, dict) and cascade.get("world_model") is not None
+                else None
+            ),
         )
         try:
             speech = self.speaker.on_turn_complete(receipt, verified_t0=time.perf_counter(), clock=clock)
@@ -1723,6 +1908,10 @@ class TideConductor(_LiveSessionBase):
             gate_margin=(float(gate_margin) if isinstance(gate_margin, (int, float)) and not isinstance(gate_margin, bool) else None),
             verifier=verifier_summary, cascade=cascade_dict,
             critic=(copy.deepcopy(critic_meta) if critic_meta is not None else None),
+            world_model=(
+                copy.deepcopy(decision.world_model)
+                if decision is not None and decision.world_model is not None else None
+            ),
         )
         verified_t0 = time.perf_counter()
         speech_summary = self.speaker.on_turn_complete(receipt, verified_t0=verified_t0, clock=clock)
@@ -1879,6 +2068,19 @@ class TideConductor(_LiveSessionBase):
                             selected_stage=ask_source, reason=dec.reason,
                             critic=dec.to_dict(),
                         )
+                        if (self._world_model_obj is not None
+                                and self.config.world_model != "off"):
+                            try:
+                                ctx_w = ledger_context_from_ledger(self.ledger)
+                            except Exception:
+                                ctx_w = None
+                            wm_meta = None
+                            if self.config.world_model == "lookahead":
+                                wm_meta = {"lookahead_reranked": False,
+                                           "initial_stage": "plan_override_critic_veto"}
+                            refusal_dec.world_model = self.cascade._world_payload(
+                                state, ask_plan, ctx_w,
+                                mode=self.config.world_model, meta=wm_meta)
                         return self._terminal_turn(
                             turn_id=turn_id, clock=clock, utterance=utterance,
                             planner_source=ask_source,
@@ -1887,6 +2089,26 @@ class TideConductor(_LiveSessionBase):
                             error=dec.reason, plan=ask_plan,
                             cascade=refusal_dec.to_dict(), critic=dec.to_dict(),
                         )
+            if self._world_model_obj is not None and self.config.world_model != "off":
+                try:
+                    ctx_wm = ledger_context_from_ledger(self.ledger)
+                except Exception:
+                    ctx_wm = None
+                stage_guess = decision.selected_stage if decision is not None else "override"
+                wm_meta = None
+                if self.config.world_model == "lookahead":
+                    wm_meta = {"lookahead_reranked": False,
+                               "initial_stage": str(stage_guess)}
+                payload = self.cascade._world_payload(
+                    state, plan, ctx_wm, mode=self.config.world_model, meta=wm_meta)
+                if decision is None:
+                    decision = CascadeDecision(
+                        plan=copy.deepcopy(plan), planner_source=source,
+                        selected_stage="override", reason="plan_override",
+                        world_model=payload,
+                    )
+                else:
+                    decision.world_model = payload
         else:
             decision = self._cascade_decide(text, state, rev=rev_before)
             plan = copy.deepcopy(decision.plan)
@@ -1956,6 +2178,7 @@ class TideConductor(_LiveSessionBase):
             "l0_enabled": bool(self.config.l0_enabled),
             "gate": self.config.gate,
             "planner": self.config.planner,
+            "world_model": self.config.world_model,
             "thinking": False,
             "pending_confirmation": (
                 self.pending_confirmation.to_dict()
@@ -1972,6 +2195,8 @@ class TideConductor(_LiveSessionBase):
                 "l0_enabled": bool(self.config.l0_enabled),
                 "stream_intent": self.config.stream_intent,
                 "critic": self.config.critic,
+                "world_model": self.config.world_model,
+                "world_model_path": self.config.world_model_path,
             },
         })
         return base
@@ -2053,6 +2278,8 @@ def _receipt_summary(r: TurnReceipt) -> dict:
         out["gate_confidence"] = r.gate_confidence
     if r.gate_margin is not None:
         out["gate_margin"] = r.gate_margin
+    if getattr(r, "world_model", None) is not None:
+        out["world_model"] = r.world_model
     return out
 
 
@@ -2112,6 +2339,10 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="pre-execution plan critic mode (off/advisory/gate)")
     p.add_argument("--critic-model", default=None,
                    help="critic weights.json or model directory")
+    p.add_argument("--world-model", choices=list(WORLD_MODEL_MODES), default=None,
+                   help="forward-dynamics world model mode (off/advisory/lookahead; default off)")
+    p.add_argument("--world-model-path", default=None,
+                   help="world-model weights.json or model directory")
     p.add_argument("--speak", default=None, help="local voice output: off/dry_run/fake/auto/phonon/kokoro (macOS built-in TTS rejected)")
     p.add_argument("--request", action="append", default=[], help="typed request (repeatable for multi-turn)")
     p.add_argument("--replay", default=None, help="replay a transcript JSONL")
@@ -2230,6 +2461,10 @@ def main(argv: list[str] | None = None) -> int:
         overrides["critic"] = args.critic
     if args.critic_model is not None:
         overrides["critic_model"] = args.critic_model
+    if args.world_model is not None:
+        overrides["world_model"] = args.world_model
+    if args.world_model_path is not None:
+        overrides["world_model_path"] = args.world_model_path
     try:
         cfg = profile_config(profile_name, **overrides)
     except ValueError as e:

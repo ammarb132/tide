@@ -1,4 +1,4 @@
-.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check dataset-stream-intent train-stream-intent bench-stream-intent stream-intent-demo dataset-critic train-critic bench-critic critic-demo
+.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check dataset-stream-intent train-stream-intent bench-stream-intent stream-intent-demo dataset-critic train-critic bench-critic critic-demo dataset-world train-world bench-world world-demo
 
 PYTHON ?= python3
 
@@ -109,3 +109,15 @@ bench-critic:
 
 critic-demo:
 	PYTHONPATH=src $(PYTHON) examples/critic_v0_demo.py --json
+
+dataset-world:
+	PYTHONPATH=src $(PYTHON) -m tide.generate_world --out data/d7_world --seed 0
+
+train-world:
+	PYTHONPATH=src $(PYTHON) -m tide.world_model --train --data data/d7_world --out models/tide-world-v0 --seed 0
+
+bench-world:
+	PYTHONPATH=src:. $(PYTHON) -m bench.world.run --out bench/world/out
+
+world-demo:
+	PYTHONPATH=src $(PYTHON) examples/world_v0_demo.py --json

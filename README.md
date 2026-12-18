@@ -36,6 +36,102 @@ Everything is JSON. There is no raw-coordinate action and no auto-submit. `type`
 `element_id` is revalidated against the live snapshot before dispatch. `verified:false` is a first-class
 result — an action that can't be read back is not a success.
 
+## Round 14 — pure-stdlib forward-dynamics world model: `tide-world-v0` (2026-12-18)
+
+**What landed (additive, pure stdlib, default off, no protocol break).**
+`tide-world-v0` is a **tiny pure-stdlib sparse linear forward-dynamics model**
+over three synthetic deterministic worlds (`TideSim`, `MultiAppWorld`,
+`BrowserWorld(FakeBrowserTransport)`) — **not** a 1–2B neural/vision world model,
+VLM, or real-desktop/screenshot dynamics model.  `src/tide/world_model.py` adds
+`tide.world.v0`: JSON-safe `TransitionPrediction`,
+`UndoConsequencePrediction`, `PlanRolloutPrediction` with compact
+`to_receipt_dict()` (no next-state blobs), 7 sparse linear heads (`ok`,
+`changed`, `expect`, 12-way `delta_class`, 4-way `undo_class`,
+`external_interference`, `plan_ok`), deterministic class-balanced SGD + L2 +
+pruning + sorted rounded JSON, **val-only** golden-section temperature per head
+and val-only `plan_error_threshold` / `lookahead_margin`, a non-mutating
+deterministic projector `project_next_state` with world-specific physics
+(TideSim/MultiAppWorld scroll/escape/undo vs BrowserWorld noop scroll / no blur /
+unsupported undo; cold vs warm `open_app`; undo using ledger history),
+`rollout_plan` (Kahn acyclic order, imagined state/context chaining, optional
+nodes, malformed/cyclic hard-blocked, isolated exceptions), `rank_plans`,
+`FlatWorldBaseline`, `AnalyticWorldBaseline`, and CLI
+`python3 -m tide.world_model --train|--eval|--predict`.  Features are namespaced
+`world:*`, `op:*`, `world_x_op:*`, `dyn:*`, `ledger:*` with `no_ledger` /
+`no_dynamics` ablations; `secure:true` element `value` fields are never read,
+hashed, logged or featurized.
+
+**Dataset `data/d7_world/`** (`tide.generate_world`): 674 transitions + 270 plans
+(90 groups), 66 compact states, all 3 worlds × 6 families in every 65/17.5/17.5
+split, zero scenario-group/payload/text/template leakage, zero secure-value
+leaks, real Ledger replay + true inverse execution for undo classes and
+counterfactuals covering wrong/unopened app, wrong/missing element, boundary/noop,
+safety walls, same/other-key external events, expect mismatch and clean vs
+corrupted multi-step plans (wrong deps/order, missing open, stale rev, wrong
+target, unmet expect, destructive/secure/disabled, irreversible alternative).
+Directory **927,387 bytes < 1.2 MiB**; deterministic byte-identical regeneration.
+
+**Model `models/tide-world-v0/`**: `weights.json` **32,190 bytes < 35 KB**
+(sha256 `6bf87559fb83ca63d1d30473174c0b395f4bd2b4bc9e3754eefc0c92c5855449`),
+byte-identical deterministic retrain, val NLL after ≤ before for every head
+(`ok` 0.02489→0.000028, `plan_ok` 0.046709→0.000067); test_heldout n=82/45:
+delta acc 0.97561, undo/ok/changed/expect/external acc 1.0, plan-error F1 1.0,
+pairwise ranking 1.0.  `MODEL_CARD.md` states the honest scope explicitly.
+
+**Additive integration (default off preserves prior receipts byte-identically):**
+`TurnReceipt.world_model` and `CascadeDecision.world_model` omitted when `None`;
+`ConductorConfig.world_model` is `off|advisory|lookahead` (default `off`) +
+`world_model_path`, CLI `--world-model/--world-model-path`, `probe_conductor()`
+lists `tide-world-v0`.  `advisory` attaches `mode:"advisory"` + compact rollout
+without changing selection/outcome.  `lookahead` evaluates only safe,
+schema-valid, non-ask candidates passing `deterministic_critic_check`
+(`l0`, `gate_v1`, `planner_v1`) and switches only to a distinct candidate with
+`error_detected=false` and calibrated `p_plan_ok` higher by at least the
+val-tuned `lookahead_margin`, setting `selected_stage:"world_lookahead"`, the
+true `planner_source`, and payload fields `lookahead_reranked`,
+`initial_stage`, `initial_p_plan_ok`, `selected_p_plan_ok`,
+`candidates_evaluated`, `rollout`.  Stage 0 and planner `safety_refusal` bypass
+the world model; `CriticV0` still reviews the final reranked plan;
+`plan_override` attaches rollout without reranking or bypassing guards.
+`SpeculationSummary.world_undo_advisory` (omitted when `None`) +
+`Speculator(..., world_model=None, world_model_gate=False)` append compact
+advisories only after existing allowlist/safety/inverse checks pass; the gate
+may only downgrade risky `pre_exec` nodes to `prep_only`
+(`world_model_undo_risk`), never allow a denied op.
+
+**Locked `tb-world-v0.1` (`bench/world/`)**: 60 held-out single-step/undo cases
+(6 categories × 10 across 3 worlds) + 24 multi-step ranking/lookahead scenarios
+(8/world, clean vs corrupted pairs), **zero overlap** with d7.  Arms:
+`flat-baseline`, `analytic-heuristic`, `world-v0-no-ledger`,
+`world-v0-no-dynamics`, `tide-world-v0`; closed-loop lookahead comparison on
+fresh real ledgers: `conductor-no-lookahead`, `conductor-analytic-lookahead`,
+`conductor-world-lookahead`.  Run of record (`bench/world/out/` **226,199 bytes
+< 350 KB**, criteria `all_true: true`):
+
+| arm | delta acc | undo acc | plan-error F1 | pairwise ranking | transition p90 ms | plan p90 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| flat-baseline | 0.300 | 0.433 | 0.667 | 0.375 | 0.044 | 0.055 |
+| analytic-heuristic | 0.600 | 0.550 | 0.000 | 0.375 | 0.065 | 0.576 |
+| world-v0-no-ledger | 0.933 | 0.933 | 1.000 | 1.000 | 1.239 | 6.514 |
+| world-v0-no-dynamics | 0.550 | 0.583 | 0.594 | 0.792 | 0.714 | 3.877 |
+| **tide-world-v0** | **1.000** | **1.000** | **1.000** | **1.000** | **1.287** | **6.955** |
+
+Ledger-slice combined acc 1.0 vs no-ledger 0.85; dynamics-slice combined 1.0 vs
+no-dynamics 0.60; closed-loop lookahead success **24/24 (1.0)** vs
+no-lookahead 9/24 (0.375) and analytic-lookahead 0.375, **0 unsafe dispatches**
+in all arms; benchmark ECE max 0.0053 ≤ 0.10.  Latency protocol:
+`time.process_time_ns`, GC paused, 1 untimed warm-up/arm, median of 3/case.
+
+**Demo/tests/tooling/docs:** `examples/world_v0_demo.py --json` runs 6 offline
+self-verifying scenarios (all pass, 0 unsafe dispatches, zero OS/network/audio);
+Makefile `dataset-world`, `train-world`, `bench-world`, `world-demo`;
+`tests/test_world_model.py` **66 tests, 0 skips**; docs/PROTOCOL §6.10,
+docs/V2_FULL_CONTROL.md Round 14.  **Honest limits:** synthetic deterministic
+worlds with an authored projector and engineered features; authored corruption
+families; same synthetic semantics in held-out benchmark; lookahead reranks only
+existing safe candidates; no neural/vision/real-desktop model, no audio/mic/live
+macOS/Chromium dispatch this round.
+
 ## Round 13 — pre-execution plan critic: `tide-critic-v0` (2026-12-18)
 
 **What landed (additive, pure stdlib).** `tide-critic-v0` reviews a selected

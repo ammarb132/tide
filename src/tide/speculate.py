@@ -189,6 +189,8 @@ class SpeculationSummary:
     # Round 12 additive: last streaming-intent trigger (omitted when None so
     # every pre-Round-12 snapshot stays byte-identical).
     intent_trigger: str | None = None
+    # Round 14 additive: world-model undo advisories (omitted when None).
+    world_undo_advisory: list[dict] | None = None
 
     def to_dict(self) -> dict:
         out_dict = {
@@ -215,6 +217,8 @@ class SpeculationSummary:
         }
         if self.intent_trigger is not None:
             out_dict["intent_trigger"] = str(self.intent_trigger)
+        if self.world_undo_advisory is not None:
+            out_dict["world_undo_advisory"] = copy.deepcopy(self.world_undo_advisory)
         return out_dict
 
 
@@ -425,10 +429,14 @@ def classify_node_speculation(
 class Speculator:
     """Per-utterance two-tier speculation state machine and undo journal."""
 
-    def __init__(self, policy: SpeculationPolicy | None = None):
+    def __init__(self, policy: SpeculationPolicy | None = None, *,
+                 world_model: Any = None, world_model_gate: bool = False):
         self.policy = policy if policy is not None else SpeculationPolicy()
         if self.policy.mode not in SPECULATION_MODES:
             raise ValueError(f"unknown speculation mode {self.policy.mode!r}")
+        self._world_model = world_model
+        self._world_model_gate = bool(world_model_gate)
+        self._world_advisories: list[dict] = []
         self.utterance_id: str | None = None
         self.base_state: dict | None = None
         self.base_rev: int = 0
@@ -463,6 +471,7 @@ class Speculator:
         self._adopted_nodes = []
         self._undone_nodes = []
         self._intent_trigger = None
+        self._world_advisories = []
         if clear_dry_run:
             self.dry_run_downgraded = False
 
@@ -536,8 +545,47 @@ class Speculator:
             dispatched_now=int(dispatched_now),
             prepared=self.prepared is not None,
             intent_trigger=self._intent_trigger,
+            world_undo_advisory=(
+                list(self._world_advisories) if self._world_model is not None else None
+            ),
         )
         return s
+
+    def _world_advisory(self, node: Node, state: dict, ledger) -> dict | None:
+        """Compact world-model undo advisory for one candidate pre-exec node.
+
+        Exceptions and malformed predictions are swallowed: the world model is
+        advisory and may only tighten (downgrade) speculation, never allow it.
+        """
+        wm = self._world_model
+        if wm is None:
+            return None
+        try:
+            ctx = None
+            try:
+                from .candidates import ledger_context_from_ledger
+                ctx = ledger_context_from_ledger(ledger)
+            except Exception:
+                ctx = None
+            pred = wm.predict_undo_consequence(
+                state, node.action, ledger_ctx=ctx, actor_key=node.key,
+            )
+            ucls = str(getattr(pred, "undo_class", "") or "")
+            if not ucls:
+                return None
+            return {
+                "node_id": str(node.id),
+                "op": str(node.action.get("op", "") if isinstance(node.action, dict) else ""),
+                "undo_class": ucls,
+                "p_exact_undo": round(float(getattr(pred, "p_exact_undo", 0.0) or 0.0), 6),
+                "p_reversible": round(float(getattr(pred, "p_reversible", 0.0) or 0.0), 6),
+                "p_external_interference": round(
+                    float(getattr(pred, "p_external_interference", 0.0) or 0.0), 6),
+                "rollback_consequences": list(
+                    getattr(pred, "rollback_consequences", []) or []),
+            }
+        except Exception:
+            return None
 
     @staticmethod
     def _call_plan(plan_fn, text: str, state: dict):
@@ -899,6 +947,21 @@ class Speculator:
                 self._block(node.id, str(node.action.get("op", "")), reason, kind=kind)
                 self.prepared = prepared
                 break
+            # Round 14 additive: world-model undo advisory / conservative gate.
+            # Runs only AFTER the existing allowlist/denylist/safety/inverse
+            # checks above; it can never allow a node they rejected.
+            if self._world_model is not None:
+                advisory = self._world_advisory(node, current_state, ledger)
+                if advisory is not None:
+                    self._world_advisories.append(advisory)
+                    if self._world_model_gate and (
+                        advisory["undo_class"] == "irreversible"
+                        or advisory["p_external_interference"] >= 0.65
+                    ):
+                        self._block(node.id, advisory["op"], "world_model_undo_risk",
+                                    kind="world_model_gate")
+                        self.prepared = prepared
+                        break
             before_hash = state_digest(current_state)
             engine = executor.engine
             out = engine.execute(node.action, expect=node.expect, settle_ms=executor.settle_ms)

@@ -241,7 +241,7 @@ Every action emits a timeline (implemented in [`src/tide/timeline.py`](../src/ti
 | **gate** | score the state-derived candidate set; pick/abstain | 0.1–0.5B (v0 = 3.7 KB) | every decision |
 | **planner** | new job → **action DAG** (+ deps, expectations) | 1.5–4B SFT | only when gate can't |
 | verifier | did the state change match intent? a second opinion | 0.1–0.3B | after every action |
-| world model | predict next state / undo consequences | 1–2B | lookahead (later) |
+| world model | predict next state / undo consequences | **Round 14:** tiny pure-stdlib sparse-linear `tide-world-v0` baseline over 3 synthetic deterministic worlds (~32 KB weights), **not** the 1–2B neural/vision world model; future 1–2B neural model remains unlanded | lookahead now (advisory/lookahead over safe candidates); learned neural/vision lookahead later |
 | ear / full duplex | audio + state share one context | adapter | later |
 
 **Training data is the ledger**: every node → before/after rev, action, verified, latency,
@@ -510,3 +510,97 @@ pure-stdlib sparse linear critic over engineered features, **not** neural/vision
 desktop critic, no pixels/audio/live microphone/live macOS/Chromium; same-round
 authored benchmark; not trained against arbitrary adversarial attacks.  `gate v2`,
 neural SFT planner, audio encoder and live microphone remain unlanded/unexercised.
+
+---
+
+## Round 14 — pure-stdlib forward-dynamics world model (`tide-world-v0`, 2026-12-18)
+
+**What landed (additive, pure stdlib, no protocol break, no commits).**
+`src/tide/world_model.py` defines `tide.world.v0` (`WORLD_MODEL_SCHEMA`,
+`WORLD_MODEL_VERSION="tide-world-v0"`, `WORLD_MODEL_MODES=("off","advisory","lookahead")`,
+`UNDO_CLASSES`, `DELTA_CLASSES`, `WORLD_ABLATIONS`), JSON-safe
+`UndoConsequencePrediction` / `TransitionPrediction` / `PlanRolloutPrediction`
+(with compact `to_receipt_dict()`), `WorldModelV0` (7 deterministic sparse linear
+heads: `ok`, `changed`, `expect`, `delta_class` 12-way, `undo_class` 4-way,
+`external_interference`, `plan_ok`), `FlatWorldBaseline`, `AnalyticWorldBaseline`,
+and CLI `python3 -m tide.world_model --train|--eval|--predict`.  Features are
+namespaced `world:*`, `op:*`, `world_x_op:*`, `dyn:*`, `ledger:*` with
+`no_ledger` / `no_dynamics` ablations; `secure:true` element `value` fields are
+never read, hashed, logged or featurized.  The deterministic pure projector
+`project_next_state` (non-mutating) models TideSim / MultiAppWorld / BrowserWorld
+app switch, open_app, set_window, scroll clamping, click nav/focus/notes.new,
+type text, press Enter/Escape, undo with ledger history, and hard-blocks on
+secure/disabled/destructive/unopened/missing/invalid/browser-undo.  Training is
+deterministic class-balanced SGD + L2 + prune + rounded sorted JSON, with
+**val-only** golden-section temperature per head and val-only
+`plan_error_threshold` / `lookahead_margin`.  `rollout_plan` validates
+acyclicity (Kahn), chains imagined states/context, treats optional-node failure
+without collapsing `p_plan_ok` to zero, is safe on malformed/cyclic plans, and
+`rank_plans` sorts deterministically.
+
+**Dataset `data/d7_world/`** (`tide.generate_world`): 674 transitions + 270 plans
+(90 plan groups), 66 compact states, all 3 worlds × 6 families in train 65% /
+val 17.5% / test 17.5% with zero scenario-group/payload/text/template leakage and
+zero secure-value leaks; real Ledger replay ground truth (including true inverse
+execution for undo classes), counterfactuals for wrong/unopened app, wrong/missing
+element, boundary/noop, safety walls, external same/other key, expect mismatch and
+clean vs corrupted multi-step plans (wrong deps/order, missing open, stale rev,
+wrong target, unmet expect, destructive/secure/disabled, irreversible alternative).
+Directory **927,387 bytes < 1.2 MiB**; deterministic regeneration byte-identical;
+`meta.json`, `CARD.md`.
+
+**Model `models/tide-world-v0/`**: `weights.json` **32,190 bytes < 35 KB**
+(sha256 `6bf87559fb83ca63d1d30473174c0b395f4bd2b4bc9e3754eefc0c92c5855449`),
+deterministic byte-identical retrain; `metrics.json`, honest `MODEL_CARD.md`.
+Val-only NLL after ≤ before for every head (e.g. `ok` 0.02489→0.000028,
+`plan_ok` 0.046709→0.000067); test_heldout (n=82 transitions, 45 plans): delta
+acc 0.97561, undo/ok/changed/expect/external acc 1.0, plan error F1 1.0,
+pairwise ranking acc 1.0.
+
+**Additive integration:** `TurnReceipt.world_model`, `CascadeDecision.world_model`
+(`advisory` attaches compact rollout without changing selection; `lookahead`
+reranks only to distinct safe schema-valid deterministic-valid candidates with
+higher calibrated `p_plan_ok` by ≥ margin, `selected_stage="world_lookahead"`,
+true `planner_source`, full payload; Stage 0 and planner `safety_refusal` bypass
+the world model; `CriticV0` still reviews the final plan; `plan_override` attaches
+rollout without reranking/bypassing guards), `ConductorConfig.world_model`
+`off|advisory|lookahead` + `world_model_path`, CLI `--world-model/--world-model-path`,
+`probe_conductor()` lists `tide-world-v0`; `SpeculationSummary.world_undo_advisory`
+and `Speculator(..., world_model=None, world_model_gate=False)` append compact undo
+advisories only after existing allowlist/safety/inverse checks pass, and gate may
+only downgrade risky `pre_exec` nodes to `prep_only` (`world_model_undo_risk`),
+never allow a denied op.  Default off preserves prior byte shapes.  Lazy `tide`
+exports: `WorldModelV0`, prediction/dataclass types, baselines, constants.
+
+**Locked `tb-world-v0.1` `bench/world/`**: 60 held-out single-step/undo cases
+(6 categories × 10 across 3 worlds) + 24 multi-step ranking/lookahead scenarios
+(8/world, clean vs corrupted pairs) with zero overlap with d7; arms
+flat-baseline, analytic-heuristic, world-v0-no-ledger, world-v0-no-dynamics,
+tide-world-v0.  Run of record (`bench/world/out/` 226,199 bytes < 350 KB,
+`all_true: true`): tide-world-v0 delta acc **1.0** vs flat 0.3 / analytic 0.6,
+undo acc **1.0** vs flat 0.433 / analytic 0.55 / no-ledger 0.933 / no-dynamics
+0.583, plan-error F1 **1.0**, pairwise ranking **1.0** vs analytic 0.375,
+ledger-slice combined 1.0 vs no-ledger 0.85, dynamics-slice combined 1.0 vs
+no-dynamics 0.6; clamped closed-loop lookahead success **24/24 (1.0)** vs
+conductor-no-lookahead 9/24 (0.375) and analytic-lookahead 0.375, **0 unsafe
+dispatches** in all arms; benchmark calibration max ECE 0.0053 ≤ 0.10; warm CPU
+p50/p90 transition **0.500/1.287 ms** (< 5 ms) and plan rollout **2.965/6.955 ms**
+(< 10 ms) (`time.process_time_ns`, GC paused, 1 untimed warm-up/arm, median of 3).
+
+**Demo/tests/docs:** `examples/world_v0_demo.py --json` 6 offline self-verifying
+scenarios all pass, 0 unsafe dispatches, zero OS/network/audio; Makefile
+`dataset-world`, `train-world`, `bench-world`, `world-demo`;
+`tests/test_world_model.py` **66 tests, 0 skips**; docs/PROTOCOL §6.10;
+README/CURRENT Round 14.
+
+**Honest scope / limits:** `tide-world-v0` is a tiny pure-stdlib sparse linear
+forward-dynamics model over synthetic deterministic worlds with an authored
+projector and engineered features — **not** the 1–2B neural/vision world model in
+the roadmap, not a VLM, not trained on pixels/screenshots/real desktops, no
+audio/mic/live macOS/Chromium live dispatch in this round.  The held-out benchmark
+shares synthetic world semantics/feature vocabulary with d7 and uses authored
+corruption families; perfect scores are not evidence of open-world generalization.
+Lookahead only reranks existing safe candidates; it never weakens `validate_action`,
+`validate_plan_dict`, `deterministic_critic_check`, `CriticV0` Layer 1/2,
+`VerifierV0`, `Speculator` allowlist/inverse rules, `LedgerExecutor` guards,
+dry-run default, or the no-built-in-TTS policy.

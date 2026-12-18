@@ -827,6 +827,77 @@ schema string or required field changed.
   `LedgerExecutor` guards.  With the default `critic="off"`, prior receipts/cascade
   outputs are byte-identical.
 
+### 6.10 Additive round-14 `tide.world.v0` (no schema break)
+
+`tide.receipt.v0` and `tide.plan.v0` are unchanged.  Three optional additive surfaces
+are **omitted from `to_dict()` whenever `None`**, so the default
+`ConductorConfig.world_model="off"` (and `Speculator(..., world_model=None)`) leaves
+every prior receipt / cascade / speculation byte shape unchanged:
+
+- `TurnReceipt.world_model: dict | None`
+- `CascadeDecision.world_model: dict | None`
+- `SpeculationSummary.world_undo_advisory: list[dict] | None`
+
+**Compact rollout payload (`to_receipt_dict()`).**  The full
+`PlanRolloutPrediction.to_dict()` contains per-step `predicted_next_state`; the
+receipt-safe compact form never carries full next-state blobs:
+
+```json
+{"schema": "tide.world.v0", "model_version": "tide-world-v0",
+ "world": "TideSim", "node_count": 3,
+ "p_plan_ok": 0.9999, "p_plan_ok_raw": 0.9999, "p_all_expects": 1.0,
+ "expected_verified_fraction": 0.99, "plan_undo_class": "irreversible",
+ "p_plan_reversible": 0.0, "predicted_final_changes": ["url", "title"],
+ "error_detected": false, "first_failing_node": null, "risk_flags": [],
+ "steps": [{"node_id": "n1", "op": "click", "p_ok": 0.99, "p_changed": 0.99,
+            "p_expect_satisfied": 1.0, "predicted_delta_class": "page_nav",
+            "predicted_changed_fields": ["url"], "hard_blocked": false,
+            "undo_class": "irreversible", "p_external_interference": 0.0,
+            "risk_flags": []}],
+ "latency_ms": 2.9}
+```
+
+- **Modes:** `ConductorConfig.world_model` (`WORLD_MODEL_MODES`) is
+  `off | advisory | lookahead` (default `off`) plus optional `world_model_path`
+  (default `models/tide-world-v0/weights.json`); CLI `--world-model` /
+  `--world-model-path`.  `probe_conductor()` lists `tide-world-v0`.
+  `status()` exposes the configured mode.
+- **`advisory`:** after normal Stage 1/2 selection (never for Stage 0 or Rule 1
+  `safety_refusal`), attaches `mode:"advisory"` + compact rollout as
+  `CascadeDecision.world_model` and `TurnReceipt.world_model`.  Selection, dispatch and
+  outcome are unchanged.
+- **`lookahead`:** evaluates only the safe, schema-valid, non-ask candidates already
+  available from Stage 2 (`l0`, `gate_v1`, `planner_v1`) that pass
+  `deterministic_critic_check` with zero hard vetoes.  It switches only when a distinct
+  eligible candidate has `error_detected=false` and calibrated `p_plan_ok` strictly
+  higher than the initially selected candidate by at least the val-tuned
+  `lookahead_margin`; the winner becomes `selected_stage:"world_lookahead"` with its
+  true `planner_source`.  Payload fields: `mode:"lookahead"`,
+  `lookahead_reranked`, `initial_stage`, `initial_p_plan_ok`, `selected_p_plan_ok`,
+  `candidates_evaluated`, `rollout` (the compact rollout) plus the rollout keys.
+  If no switch happens the normal stage/source is kept and `lookahead_reranked=false`.
+  `CriticV0` (when active) still reviews the final selected (possibly reranked) plan;
+  its gate veto/fallback/ask outcomes are never bypassed.  `plan_override` attaches the
+  rollout when active but is never reranked and never bypasses critic/executor guards.
+- **Speculator:** optional `Speculator(..., world_model=None, world_model_gate=False)`.
+  Only after the existing allowlist / `NEVER_SPECULATE_OPS` / safety / inverse checks
+  pass for a candidate `pre_exec` node, a compact advisory
+  `{"node_id","op","undo_class","p_exact_undo","p_reversible","p_external_interference",
+  "rollback_consequences"}` is appended to `SpeculationSummary.world_undo_advisory`.
+  With `world_model_gate=True` a node predicted `undo_class=="irreversible"` or
+  `p_external_interference>=0.65` is downgraded `pre_exec → prep_only` with
+  blocked-node `reason:"world_model_undo_risk"`, `kind:"world_model_gate"` and zero
+  dispatch.
+- **Non-weakening invariants:** the world model is advisory/lookahead only.  It can
+  never allow an op outside `SPECULATIVE_PRE_EXEC_OPS`, any `NEVER_SPECULATE_OPS` or
+  non-allowlisted/destructive/secure/disabled/no-inverse node, override Stage 0 /
+  planner `safety_refusal`, bypass `validate_plan_dict`, `deterministic_critic_check`,
+  `CriticV0`, `VerifierV0`, the `LedgerExecutor`, loop/stale-rev/`expect` guards, or
+  the dry-run default.  Exceptions inside world-model hooks are caught (and recorded
+  cleanly in the payload or skipped) without breaking execution or safety refusals.
+  Element `value` fields on `secure:true` elements are never read, hashed, logged,
+  featurized, projected or emitted in datasets, predictions, payloads or traces.
+
 ## 7. Versioning
 
 - `tide.state.v0`, `tide.action.v0`, `tide.trace.v0`, `tide.plan.v0`, `tide.event.v0`,
@@ -1182,4 +1253,3 @@ offline and quiet.
   timer-based fake audio; real headless Chromium is only an optional separately
   exercised path, and live microphone, neural SFT planners and real-desktop multi-app
   live dispatch remain unexercised.
-
