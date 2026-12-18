@@ -38,6 +38,10 @@ def __getattr__(name: str):
         from . import drift_engine
 
         return getattr(drift_engine, name)
+    if name in ("MacObserver", "SnapshotTracker"):
+        from . import observer
+
+        return getattr(observer, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
@@ -72,5 +76,7 @@ __all__ = [
     "run_plan_on_ledger",
     "DriftEngine",
     "map_action",
+    "MacObserver",
+    "SnapshotTracker",
     "__version__",
 ]

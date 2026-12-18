@@ -7,6 +7,31 @@
 ledger-backed DAG executor, locked `tb-parallel-v0.1`, verified `tide-d1-dag-v0`,
 the first learned DAG planner `tide-plan-v0`, and the Tide ⇄ Drift engine bridge.
 
+## Live read-only state observer (2026-12-17, round 2)
+
+- **`tide.observer.MacObserver`** — read-only macOS observer: `AXObserver` on the frontmost
+  pid (focused window / focus / title / move / resize / layout) + `NSWorkspaceDidActivateApplication`,
+  with a poll safety net (100 ms fallback when AX cannot attach, 1000 ms when attached).
+  Takes `tide.mac.app_snapshot()` → `SnapshotTracker` (digest-deduped change events with
+  `what`, `delta`, `before_hash`/`after_hash`, `state`) → optional `Ledger.ingest_snapshot`.
+- **`Ledger.ingest_snapshot(snapshot, *, source, what, cause="external", key=None, t_ms=None)`** —
+  an externally observed snapshot becomes a new immutable revision, `LedgerEvent`
+  (`tide.event.v0`, `source` = `ax`/`workspace`/`poll`), per-app key rev, wakes `wait_for`;
+  unchanged digest returns `None` without burning a revision.
+- CLI: `PYTHONPATH=src <venv-python> -m tide.observer --seconds 2 [--events out.jsonl] [--ledger]`.
+- Exported lazily: `tide.MacObserver`, `tide.SnapshotTracker`.
+- Tests: +12 stdlib `tests/test_observer.py`; suite now **180 tests**
+  (plain `python3`: OK, 10 skipped; Ghosthand venv + Drift on `PYTHONPATH`: 180 OK).
+- Live read-only checks (Ghosthand venv, no input sent):
+  - `MacObserver.run(1.2)` attached the AXObserver to the frontmost app (error 0, six
+    notifications) and registered NSWorkspace; a main-run-loop-posted
+    `NSWorkspaceDidActivateApplicationNotification` was delivered (`counts.workspace=1`) and
+    the changed snapshot became ledger rev 2 (`source="workspace"`, `what="url"`).
+  - Poll-only path with an injected changing snapshot: rev 2 via `source="poll"`, `what="url+elements"`.
+  - CLI with the real `app_snapshot()` for 2.2 s: baseline rev 1, one safety poll, no errors.
+  - **Not observed yet:** a real AX-delivered event from an actual UI change (no UI changed
+    for safety), and still no live action input.
+
 ## Tide ⇄ Drift engine bridge (2026-12-17)
 
 - **`tide.drift_engine`** — Tide → Drift seam. `map_action(action, state=None)` (pure,
@@ -23,6 +48,7 @@ the first learned DAG planner `tide-plan-v0`, and the Tide ⇄ Drift engine brid
   `tests/test_drift_contract.py` (Ghosthand venv + `TIDE_DRIFT_SOURCE=../drift`; import /
   introspection only). Suite: **168 tests** — plain `python3`: OK (10 skipped without
   numpy/PyObjC/Drift); Ghosthand venv + `TIDE_DRIFT_SOURCE=../drift`: **OK, 0 skipped**.
+  (Round 2 adds 12 observer tests → suite **180**.)
 - Verified in the Ghosthand venv: `probe()` imports `EverydayActions` + `Decision`, and
   `DriftTransport` constructs the real engine on its loop and closes cleanly.
   **No live input was dispatched** — the bridge has not been exercised against the real desktop yet.

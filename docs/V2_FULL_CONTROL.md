@@ -300,7 +300,7 @@ composite tasks + SFT messages), and `tide-plan-v0` (stdlib learned DAG planner;
 d1_dag val 94.44%, zero-shot tb-parallel 20/20). See [CURRENT.md](../CURRENT.md).
 
 ### Sprint 2 — real events (week 1–2)
-- `tide.mac.observer`: AXObserver + NSWorkspace notifications → the ledger; fallback poll 100 ms.
+- [x] `tide.observer`: AXObserver + NSWorkspace notifications → `SnapshotTracker` → `Ledger.ingest_snapshot`; poll fallback (100 ms when AX can't attach, 1000 ms safety net). Live read-only attach + NSWorkspace delivery verified; an AX-delivered UI-change event has not been observed yet.
 - DOM bridge: MutationObserver + navigation events → ledger.
 - snapshot cost benchmark: cold vs warm; target <2 ms warm on a 500-node tree.
 - [x] "delta" format frozen in PROTOCOL.md (`tide.delta.v0` / `tide.event.v0`, §5).

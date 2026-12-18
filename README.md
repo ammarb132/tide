@@ -83,6 +83,7 @@ It needs only the Python standard library. No API keys, no network, no screensho
 | `src/tide/planner.py` | **tide-plan-v0**: stdlib-only learned multi-label planner (classifier → argument extractor → DAG composer) |
 | `models/tide-plan-v0/` | weights (120 KB), metrics, model card |
 | `src/tide/drift_engine.py` | **Tide ⇄ Drift bridge**: maps `tide.action.v0` → Drift `Decision`s; dry-run by default; read-back-verified live path |
+| `src/tide/observer.py` | **read-only macOS observer**: AXObserver + NSWorkspace → snapshot tracker → `Ledger.ingest_snapshot`; poll fallback |
 
 ### V2 full-control milestone (2026-12-17): evented ledger → executor → tb-parallel → tide-plan-v0
 
@@ -118,11 +119,22 @@ It needs only the Python standard library. No API keys, no network, no screensho
   DAG composer. Held-out d1_dag val **34/36 = 94.44%** closed-loop success, 100% valid
   DAGs; zero-shot tb-parallel **20/20**, 1.99× vs serial-heuristic on val. `make train-planner`.
 - Ledger stays backward compatible with TideSim: all 73 earlier tests remain green;
-  the stdlib suite is now **168 tests** (`PYTHONPATH=src python3 -m unittest discover -s tests`).
+  the stdlib suite is now **180 tests** (`PYTHONPATH=src python3 -m unittest discover -s tests`).
 
 ```bash
 make dataset-dag && make train-planner && make bench-parallel
 ```
+
+### Live read-only state observer (Sprint 2, round 2)
+
+[`src/tide/observer.py`](src/tide/observer.py) feeds real macOS state changes into the ledger — without ever sending input:
+
+- **`MacObserver`**: `AXObserver` on the frontmost pid (focused window / focus / title / move / resize / layout) + `NSWorkspaceDidActivateApplication`, with a poll safety net (100 ms fallback when AX cannot attach; 1000 ms safety when it can). Snapshots come from the read-only `tide.mac.app_snapshot`.
+- **`SnapshotTracker`** (pure stdlib): digest-compare, dedupe, emit an event only on real change — `{"source", "app", "what", "before_hash", "after_hash", "delta", "state", ...}`.
+- **`Ledger.ingest_snapshot(snapshot, *, source, what, cause="external", key=None)`**: an externally observed snapshot becomes a new immutable revision, event and per-app key revision (unchanged digest returns `None` without burning a rev). Wakes `wait_for`.
+- CLI: `PYTHONPATH=src <venv-python> -m tide.observer --seconds 2 [--events out.jsonl] [--ledger]`.
+
+**Verified read-only (Ghosthand venv):** `MacObserver.run(1.2)` attached the AXObserver to the frontmost app (error 0, six notifications) and registered the NSWorkspace observer; a main-run-loop `NSWorkspaceDidActivateApplicationNotification` was delivered and a changed snapshot became ledger rev 2 (`source="workspace"`, `what="url"`). A poll-only run detected an injected change (`source="poll"`, `what="url+elements"`). The CLI with the real `app_snapshot()` ran 2.2 s: baseline rev 1, one safety poll, no errors. **Not yet observed:** an AX-delivered event from a real UI change (no UI was changed for safety). 12 stdlib tests in `tests/test_observer.py`.
 
 ### Tide ⇄ Drift engine bridge (2026-12-17)
 

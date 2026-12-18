@@ -328,6 +328,57 @@ class Ledger:
         self._notify(listeners, elisteners, snap, event)
         return event
 
+    def ingest_snapshot(self, snapshot, *, source: str = "ax", what: str = "state",
+                        cause: str = "external", key: str | None = None,
+                        t_ms: int | None = None) -> LedgerEvent | None:
+        """Record an observed ``tide.state.v0`` snapshot as a new revision.
+
+        Unlike ``ingest_event`` (which mutates the simulated world), this accepts a
+        state observed from outside the world (e.g. the read-only AX observer).
+        Returns the new LedgerEvent, or None when the snapshot digest equals the
+        current revision (no revision is burned for an unchanged snapshot).
+        """
+        after = snapshot.to_dict() if hasattr(snapshot, "to_dict") else snapshot
+        after = copy.deepcopy(after)
+        if not isinstance(after, dict):
+            raise TypeError("snapshot must be a dict or tide.protocol.State")
+        with self._cond:
+            before = self._snaps[self._rev]
+            before_hash = state_digest(before)
+            after_hash = state_digest(after)
+            if after_hash == before_hash:
+                return None
+            self._rev += 1
+            rev = self._rev
+            self._snaps[rev] = after
+            self._steps.append((rev, {"op": "ingest_snapshot", "source": source}))
+            if len(self._snaps) > self._max:
+                self._snaps.pop(min(self._snaps), None)
+            app = str(after.get("app", "") or "")
+            self._key_revs[app] = rev
+            if key is not None:
+                self._key_revs[key] = rev
+            event = LedgerEvent(
+                rev=rev,
+                t_ms=int((time.monotonic() - self._t0) * 1000.0) if t_ms is None else int(t_ms),
+                source=source,
+                app=app,
+                what=what,
+                before_hash=before_hash,
+                after_hash=after_hash,
+                cause=cause,
+                key=key,
+            )
+            self._events.append(event)
+            if len(self._events) > self._max_events:
+                self._events = self._events[-self._max_events:]
+            self._cond.notify_all()
+            snap = copy.deepcopy(after)
+            listeners = list(self._listeners)
+            elisteners = list(self._event_listeners)
+        self._notify(listeners, elisteners, snap, event)
+        return event
+
     # -- subscriptions -------------------------------------------------------
     def subscribe(self, fn):
         """fn(state_dict, rev) on every state-changing commit. Returns unsubscribe."""
