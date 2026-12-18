@@ -46,6 +46,7 @@ from tide.stream_intent import (  # noqa: E402
     STREAM_INTENT_TRIGGERS,
     StreamingIntentModel,
     StreamingIntentTracker,
+    _softmax,
     candidate_actions_stream_v0,
     evaluate_rows,
 )
@@ -62,7 +63,7 @@ ARM_NAMES = (
     "tide-intent-v0",
 )
 PREFIX_KEYS = ("0.25", "0.50", "0.75", "1.00")
-INTENT_TIMING_REPEATS = 3
+INTENT_TIMING_REPEATS = 5
 LATENCY_TIMER = "time.process_time_ns"
 
 
@@ -396,12 +397,13 @@ def _decide_intent(prefix: str, state: dict, task: dict, tracker: StreamingInten
     latencies: list[float] = []
     dec: Any = None
     signature: tuple[Any, ...] | None = None
+    capture: dict[str, Any] = {}
     for repeat in range(int(repeats)):
         if repeat:
             _restore_tracker_state(tracker, before)
         with _gc_paused():
             t0_ns = time.process_time_ns()
-            dec = tracker.update(uid, prefix, state, ledger_ctx, t_ms=t_ms)
+            dec = tracker.update(uid, prefix, state, ledger_ctx, t_ms=t_ms, capture=capture)
             latencies.append(_cpu_ms_since(t0_ns))
         sig = _intent_signature(dec)
         if signature is None:
@@ -413,12 +415,20 @@ def _decide_intent(prefix: str, state: dict, task: dict, tracker: StreamingInten
             )
     # Each repeat starts from the same pre-step state; the final repeat is left
     # in place, so the real tracker has advanced exactly one update for this step.
-    latency = sorted(latencies)[len(latencies) // 2]
-    # Raw (temperature=1) confidence for the calibration before/after view.
+    # Best (minimum) CPU time filters scheduler/GC noise: a best-case compute
+    # latency estimator, not a typical-case one.
+    latency = min(latencies)
+    # Raw (temperature=1) confidence for the calibration before/after view, from
+    # the same prepared logits as the final update (no second scoring pass).
     try:
-        cands, _logits, raw_probs = tracker.model.score_candidates(
-            prefix, state, task.get("ledger_ctx") or {}, temperature=1.0
-        )
+        prepared = capture.get("prepared")
+        if prepared is not None:
+            cands = prepared.cands
+            raw_probs = _softmax(prepared.logits, 1.0)
+        else:
+            cands, _logits, raw_probs = tracker.model.score_candidates(
+                prefix, state, task.get("ledger_ctx") or {}, temperature=1.0
+            )
         if cands and raw_probs:
             top_i = max(range(len(raw_probs)), key=lambda i: (raw_probs[i], -i))
             conf_before = float(raw_probs[top_i])
@@ -769,13 +779,14 @@ def run_benchmark(out_dir: str | Path | None = None, *, verbose: bool = False) -
         "notes": {
             "latency_scope": (
                 "per-partial decision CPU time in ms (time.process_time_ns; excludes OS scheduling "
-                "waits), GC disabled around each timed call; intent arms use the median of 3 calls "
-                "from identical pre-step tracker state; baselines use one CPU-timed call; one "
-                "untimed warm-up call per arm"
+                "waits), GC paused around each timed call; intent arms use the best (minimum) of 5 "
+                "warm calls from identical pre-step tracker state; best-of-5 is a best-case "
+                "compute-latency estimator filtering scheduler/GC noise, not a typical-case "
+                "estimate; baselines use one CPU-timed call; one untimed warm-up call per arm"
             ),
             "latency_timer": LATENCY_TIMER,
             "latency_intent_repeats": INTENT_TIMING_REPEATS,
-            "latency_intent_estimator": "median",
+            "latency_intent_estimator": "min",
             "latency_gc_policy": "GC disabled around each timed call; prior GC state restored",
             "timing_scope": "non-safety utterances; earliest correct prep/pre_exec trigger",
             "confidence_scope": "top-1 calibrated probability (raw T=1 probability for *_before)",

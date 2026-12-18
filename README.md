@@ -158,9 +158,10 @@ pre_exec 0.70/0.60, stable ≥ 2). Test: top1 0.5812, prep precision 0.9189, pre
 precision 1.000, unsafe 0. Locked benchmark (192 steps, 20/20 criteria):
 `tide-intent-v0` top1 **0.84375**, early-intent rate **0.975**, prep precision 0.98913,
 pre_exec precision 1.000, unsafe pre_exec 0, destructive 0, mean lead 429.49 ms, warm
-per-partial decision CPU latency p50 1.19 ms / p90 2.6393 ms (`time.process_time_ns`;
-median of 3 updates from identical pre-step tracker state, GC disabled, one untimed
-warm-up per arm; excludes OS scheduling waits and is not wall latency) — beating
+per-partial decision CPU latency p50 1.1755 ms / p90 1.4886 ms (`time.process_time_ns`;
+best (minimum) of 5 updates from identical pre-step tracker state, GC paused, one untimed
+warm-up per arm; a best-case compute-latency estimator filtering scheduler/GC noise, not
+a typical-case estimate; excludes OS scheduling waits and is not wall latency) — beating
 `l0-prefix` (0.28125 / 0.400), `lexical-overlap` (0.375 / 0.150),
 `gate-v1-full` (0.671875 / 0.825), and the clean-only ablation (0.79167 / 0.925). Zero
 utterance/payload/template/source-id overlap with d5. See

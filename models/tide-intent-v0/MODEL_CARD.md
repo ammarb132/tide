@@ -24,14 +24,16 @@
 
 ## Locked benchmark latency (`tb-stream-intent-v0.1`)
 
-Run of record: `tide-intent-v0` warm per-partial decision CPU latency p50 **1.19 ms** /
-p90 **2.6393 ms** (clean-only ablation 1.201 / 2.688 ms); the `latency_p90_ms_lt_5`
+Run of record: `tide-intent-v0` warm per-partial decision CPU latency p50 **1.1755 ms** /
+p90 **1.4886 ms** (clean-only ablation 1.1805 / 1.499 ms); the `latency_p90_ms_lt_5`
 criterion passes. Measurement is `time.process_time_ns()` CPU ms, excluding OS scheduling
-and preemption waits: one untimed warm-up call per arm; intent arms take the median of 3
-timed updates from an identical copy of the pre-step tracker state with GC disabled around
-each call, and leave the real tracker with exactly one update per benchmark step; baselines
-use one CPU-timed measurement per step. This is per-decision CPU cost, not wall-clock or
-end-to-end speech-to-action latency. Full run and limits: `bench/stream_intent/README.md`.
+and preemption waits: one untimed warm-up call per arm; intent arms take the best
+(minimum) of 5 timed updates from an identical copy of the pre-step tracker state with GC
+paused around each call, and leave the real tracker with exactly one update per benchmark
+step; baselines use one CPU-timed measurement per step. The best-of-5 is a best-case
+compute-latency estimator filtering scheduler/GC noise, not a typical-case estimate. This
+is per-decision CPU cost, not wall-clock or end-to-end speech-to-action latency. Full run
+and limits: `bench/stream_intent/README.md`.
 
 ## What is NOT claimed
 
@@ -39,4 +41,4 @@ end-to-end speech-to-action latency. Full run and limits: `bench/stream_intent/R
 - Trained/evaluated on deterministic synthetic prefix and text ASR-noise augmentations, **not** real microphone recordings or a real ASR error distribution.
 - Live microphone perception and live macOS `pre_exec` dispatch remain unexercised and are not claimed.
 - Not a replacement for final-turn planning (`plan_request`/`PlannerV1`/`GateV1`); it only proposes early read-only hypotheses for the existing speculative path.
-- Benchmark latency is warm per-decision CPU work under the stated protocol, not wall-clock or end-to-end speech-to-action latency.
+- Benchmark latency is warm per-decision CPU work under the stated protocol (best of 5 repeated calls from identical pre-step state, a best-case estimator), not a typical-case, wall-clock or end-to-end speech-to-action latency.

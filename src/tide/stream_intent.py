@@ -759,6 +759,25 @@ def _candidate_safe(c: StreamingIntentCandidate, state: dict) -> bool:
 
 
 @dataclass
+class _PreparedIntentScore:
+    """One candidate-generation + feature + logit pass for a prefix/state/ctx.
+
+    Immutable-by-convention snapshot reused only within the same
+    ``StreamingIntentTracker.update`` call: the stability re-decision reuses the
+    cands/logits/probs instead of scoring the same prefix a second time.
+    """
+
+    prefix: str
+    state: dict
+    ctx: LedgerContext
+    cands: list[dict]
+    logits: list[float]
+    probs: list[float]
+    pre: _FeatureContext
+    t0: float
+
+
+@dataclass
 class StreamingIntentModel:
     weights: dict[str, float] = field(default_factory=dict)
     temperature: float = 1.0
@@ -938,6 +957,47 @@ class StreamingIntentModel:
             latency_ms=float(latency),
         )
 
+    def _prepare(
+        self,
+        prefix: str,
+        state: dict,
+        ledger_ctx: Any = None,
+        *,
+        t0: float | None = None,
+    ) -> _PreparedIntentScore:
+        """Normalise + generate candidates + score features/logits/probs once.
+
+        No results are cached across calls: the returned snapshot is valid only
+        for the caller's immediate decision(s) on this exact prefix/state/ctx.
+        """
+        started = time.perf_counter() if t0 is None else float(t0)
+        state = _normalised_state(state)
+        ctx = _load_ctx(ledger_ctx)
+        prefix = str(prefix or "")
+        cands = candidate_actions_stream_v0(prefix, state, ctx, ablation=self.ablation)
+        pre = _FeatureContext(prefix, self.ablation)
+        logits, probs = self._score_prepared(
+            prefix, state, cands, pre, ctx, temperature=self.temperature,
+        )
+        return _PreparedIntentScore(
+            prefix=prefix, state=state, ctx=ctx, cands=cands, logits=logits,
+            probs=probs, pre=pre, t0=started,
+        )
+
+    def _decide_prepared(
+        self,
+        prepared: _PreparedIntentScore,
+        *,
+        top_k: int = 3,
+        stable_count: int = 1,
+    ) -> StreamingIntentDecision:
+        """Decide from an already scored snapshot (no candidate/feature pass)."""
+        return self._decision_from_scored(
+            prepared.prefix, prepared.state, prepared.ctx, prepared.cands,
+            prepared.logits, prepared.probs,
+            top_k=top_k, stable_count=stable_count, t0=prepared.t0,
+        )
+
     def predict(
         self,
         prefix: str,
@@ -947,17 +1007,8 @@ class StreamingIntentModel:
         top_k: int = 3,
         stable_count: int = 1,
     ) -> StreamingIntentDecision:
-        t0 = time.perf_counter()
-        state = _normalised_state(state)
-        ctx = _load_ctx(ledger_ctx)
-        prefix = str(prefix or "")
-        cands = candidate_actions_stream_v0(prefix, state, ctx, ablation=self.ablation)
-        pre = _FeatureContext(prefix, self.ablation)
-        logits, probs = self._score_prepared(prefix, state, cands, pre, ctx, temperature=self.temperature)
-        return self._decision_from_scored(
-            prefix, state, ctx, cands, logits, probs,
-            top_k=top_k, stable_count=stable_count, t0=t0,
-        )
+        prepared = self._prepare(prefix, state, ledger_ctx)
+        return self._decide_prepared(prepared, top_k=top_k, stable_count=stable_count)
 
     # -- serialisation -------------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
@@ -1496,12 +1547,19 @@ class StreamingIntentTracker:
         *,
         t_ms: float | None = None,
         top_k: int = 3,
+        capture: dict[str, Any] | None = None,
     ) -> StreamingIntentDecision:
         uid = str(utterance_id or "")
         if self.utterance_id != uid:
             self.reset()
             self.utterance_id = uid
-        base = self.model.predict(prefix, state, ledger_ctx, top_k=top_k, stable_count=1)
+        # Score candidate generation + features + logits exactly once per update.
+        # Both the base (stable_count=1) decision and any stability re-decision
+        # reuse this same snapshot; nothing is retained for later updates.
+        prepared = self.model._prepare(prefix, state, ledger_ctx)
+        if capture is not None:
+            capture["prepared"] = prepared
+        base = self.model._decide_prepared(prepared, top_k=top_k, stable_count=1)
         if base.trigger in ("wait", "refuse", "cancel"):
             self.last_label = None
             self.stable_count = 0
@@ -1514,7 +1572,7 @@ class StreamingIntentTracker:
             else:
                 stable = 1
             if stable >= 2 or base.stable_count != stable:
-                decision = self.model.predict(prefix, state, ledger_ctx, top_k=top_k, stable_count=stable)
+                decision = self.model._decide_prepared(prepared, top_k=top_k, stable_count=stable)
                 if decision.trigger in ("wait", "refuse", "cancel"):
                     stable = 0
                     self.last_label = None

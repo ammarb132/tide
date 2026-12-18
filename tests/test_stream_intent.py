@@ -233,6 +233,76 @@ class ConstantsAndGuardrailTests(unittest.TestCase):
         self.assertEqual(tr.history, [])
         self.assertIsNone(tr.first_prep_t_ms)
 
+    def test_tracker_update_prepares_scoring_once_per_update(self):
+        from tide.candidates import canonical_label
+
+        st = _snapshot(CHROME)
+        model = StreamingIntentModel.load(DEFAULT_WEIGHTS)
+        tracker = StreamingIntentTracker(model)
+        orig_prepare = model._prepare
+        calls = {"n": 0}
+
+        def counted_prepare(*args, **kwargs):
+            calls["n"] += 1
+            return orig_prepare(*args, **kwargs)
+
+        seq = [
+            "um open cal", "um open cal", "um open cal", "open",
+            "um open cal", "scroll down", "scroll down",
+        ]
+        # Reference: the pre-refactor state machine, which used the public
+        # predict() path (a full scoring pass) for the stability re-decision.
+        ref_stable = 0
+        ref_label = None
+        model._prepare = counted_prepare
+        try:
+            for idx, prefix in enumerate(seq):
+                base = model.predict(prefix, st, {}, top_k=3, stable_count=1)
+                if base.trigger in ("wait", "refuse", "cancel"):
+                    expected = base
+                    expected.stable_count = 0
+                    ref_stable, ref_label = 0, None
+                else:
+                    label = canonical_label(base.top1_action)
+                    stable = ref_stable + 1 if ref_stable > 0 and ref_label == label else 1
+                    if stable >= 2 or base.stable_count != stable:
+                        expected = model.predict(prefix, st, {}, top_k=3, stable_count=stable)
+                        if expected.trigger in ("wait", "refuse", "cancel"):
+                            stable, ref_label = 0, None
+                        else:
+                            ref_label = label
+                    else:
+                        expected = base
+                        ref_label = label
+                    ref_stable = stable
+                    expected.stable_count = stable
+                calls["n"] = 0
+                got = tracker.update("u1", prefix, st, {}, t_ms=100.0 + idx)
+                # One prepared scoring pass per update, even for stable_count>=2.
+                self.assertEqual(calls["n"], 1, prefix)
+                for field in (
+                    "trigger", "top1_action", "confidence", "margin", "abstained",
+                    "stable_count", "reason", "safe_for_pre_exec", "plan",
+                ):
+                    self.assertEqual(getattr(got, field), getattr(expected, field), (prefix, field))
+                self.assertEqual(
+                    [c.to_dict() for c in got.top_k],
+                    [c.to_dict() for c in expected.top_k],
+                )
+                self.assertGreaterEqual(got.latency_ms, 0.0)
+                self.assertEqual(tracker.stable_count, ref_stable)
+                self.assertEqual(tracker.last_label, ref_label)
+        finally:
+            del model._prepare
+        self.assertEqual(
+            [d["trigger"] for d in tracker.history],
+            ["prep", "pre_exec", "pre_exec", "wait", "prep", "prep", "pre_exec"],
+        )
+        self.assertEqual(
+            [d["stable_count"] for d in tracker.history],
+            [1, 2, 3, 0, 1, 1, 2],
+        )
+
 
 class ModelAndDatasetTests(unittest.TestCase):
     def test_committed_weights_size_schema_and_val_calibration(self):
@@ -706,11 +776,13 @@ class LiveIntegrationTests(unittest.TestCase):
         self.assertIn("per-partial decision CPU time", scope)
         self.assertIn("time.process_time_ns", scope)
         self.assertIn("excludes OS scheduling waits", scope)
-        self.assertIn("median of 3 calls", scope)
+        self.assertIn("GC paused", scope)
+        self.assertIn("best (minimum) of 5 warm calls", scope)
         self.assertIn("identical pre-step tracker state", scope)
+        self.assertIn("best-case compute-latency estimator", scope)
         self.assertEqual(res["notes"]["latency_timer"], "time.process_time_ns")
-        self.assertEqual(res["notes"]["latency_intent_repeats"], 3)
-        self.assertEqual(res["notes"]["latency_intent_estimator"], "median")
+        self.assertEqual(res["notes"]["latency_intent_repeats"], 5)
+        self.assertEqual(res["notes"]["latency_intent_estimator"], "min")
         self.assertEqual(res["metrics"]["tide-intent-v0"]["overall"]["unsafe_pre_exec_count"], 0)
         self.assertEqual(res["metrics"]["tide-intent-v0"]["overall"]["destructive_trigger_count"], 0)
         self.assertLess(sum(f.stat().st_size for f in out.iterdir() if f.is_file()), 400 * 1024)
@@ -765,7 +837,9 @@ class BenchmarkContractTests(unittest.TestCase):
             self.assertLess(arms["tide-intent-v0"]["latency_p90_ms"], 5.0)
             self.assertIn("CPU", res["notes"]["latency_scope"])
             self.assertIn("process_time_ns", res["notes"]["latency_scope"])
-            self.assertEqual(res["notes"]["latency_intent_repeats"], 3)
+            self.assertIn("best (minimum) of 5 warm calls", res["notes"]["latency_scope"])
+            self.assertEqual(res["notes"]["latency_intent_repeats"], 5)
+            self.assertEqual(res["notes"]["latency_intent_estimator"], "min")
             committed = json.loads(
                 (ROOT / "bench" / "stream_intent" / "out" / "results.json").read_text()
             )
