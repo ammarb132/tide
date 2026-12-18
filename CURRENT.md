@@ -7,6 +7,66 @@
 ledger-backed DAG executor, locked `tb-parallel-v0.1`, verified `tide-d1-dag-v0`,
 the first learned DAG planner `tide-plan-v0`, and the Tide ⇄ Drift engine bridge.
 
+## Round 4 — voice front-end: VAD/endpointing → Drift local ASR → `tide.live` (2026-12-17)
+
+**Flow:** 16 kHz mono PCM16 audio → `EnergyVAD` / `EndpointDetector` →
+`DriftSpeechBackend` (or `FakeSpeechBackend`) rolling partials → `StreamIntentBuffer`
+(read-only hypotheses) → final → `LiveSession.handle_chunk(voice_meta=…)` →
+`TurnReceipt.voice`.
+
+- **Step 0 discovery (read-only; Drift was not modified).** Drift `desktop/voice.py`:
+  `RATE=16000`, `BLOCK=320` (20 ms), `END_FRAMES=10` (200 ms), `PREVIEW_FRAMES=4`,
+  `FAST_FRAMES=9`, `TASK_FRAMES=26`, `MAX_FRAMES=750`; `Segmenter` (webrtcvad `Vad(2)` +
+  energy gate), `Microphone` (sounddevice RawInputStream 16 kHz mono int16, blocksize 320,
+  callback copies PCM only), `transcribe`, `transcript`, `read_command`, `align_start`,
+  `warmup(bits=8)`, `snapshot_path`; `desktop.acoustic.decode(samples, path, prompt)`;
+  `desktop.speech_compute.decode(...)`; `desktop.wake.Detector` (sherpa_onnx). **No callback
+  streaming ASR API** — previews are poll-based (`Microphone.preview()` / `in_progress()`),
+  so Tide drives rolling-buffer partials through the same decode path. Weights at
+  `~/Library/Application Support/Ghosthand/models/hub/models--mlx-community--whisper-base.en-mlx`
+  (`HF_HOME` defaults to Ghosthand's `models` when unset). Ghosthand venv: numpy,
+  sounddevice, webrtcvad, mlx, mlx-whisper 0.4.3, sherpa_onnx, torch, PyObjC (no AVFoundation
+  module → mic authorization via the ObjC runtime). `/usr/bin/say` + `/usr/bin/afconvert`
+  exist; synthesis: `say -o x.aiff "text"` → `afconvert -f WAVE -d LEI16@16000 -c 1`.
+  Observed: `mic_permission = not_determined`, 2 input devices at discovery (1 at final check: MacBook Pro Microphone), zero capture.
+
+- **`tide.voice`** (pure stdlib at import) — `AudioChunk`, `EndpointTelemetry`, `pcm16_rms`,
+  `EnergyVAD`, `EndpointDetector` (IDLE→SPEAKING→COMMITTED; fixed 200 ms tail, adaptive
+  100 ms only when adaptive & `stable_partials≥2` & conf≥0.85 & a valid non-`ask` plan;
+  events `speech_start` / `endpoint` / `dropped`; `flush()` at EOF), `WavAudioSource`
+  (strict 16 kHz mono PCM16), `MicAudioSource` (permission check first; queue-only callback;
+  never fakes audio), `FakeSpeechBackend`, `DriftSpeechBackend` (lazy; rolling-buffer
+  partials via `align_start` → `voice._decode` → `voice.read_command`, conf = exp(avg_logprob);
+  first partial at 400 ms, every 150 ms, `max_partials=6`), `VoicePipeline` (speech_start →
+  `buffer.on_speech_start(cancel_epoch)` barge-in; high-confidence cancel partial in flight →
+  `session.interrupt()`; final cancel phrase → interrupt + safe cancelled receipt with
+  `planner_source:"voice_cancel"`; final → `handle_chunk(voice_meta=telemetry)`), `probe()`,
+  `python -m tide.voice` (`--check`, `--wav`, `--mic`; dry-run default; `--live` without
+  `--mac` exits 2; missing Accessibility exits 1; `--mic` not authorized exits 1 JSON).
+- **Hooks** — `TranscriptChunk.speech_end_t0` (optional; omitted from `to_dict()` when None),
+  `StreamIntentBuffer.feed(end_of_speech_t0=…)`, `stable_partials` in the partial dict,
+  `StreamIntentBuffer.on_speech_start(cancel_epoch)`, `TurnReceipt.voice` (omitted when
+  None), `handle_request(voice_meta=…)`, `handle_chunk(..., voice_meta=…)` forwarding
+  `chunk.speech_end_t0`; lazy exports in `tide.__init__`.
+- **Demo** — `examples/voice_demo.py` (+ `make voice-demo`): default offline stdlib dry-run
+  with 4 scenarios; `--synth-mac` = `say` + `afconvert` WAVs in `/tmp/tide_voice_fixtures`
+  → real Drift ASR → pipeline → `LiveSession` (read-only dry-run by default; `--live
+  --safe-calc` the only dispatch path); `--mic` honest. No WAV/AIFF binaries in the repo.
+- **Docs** — PROTOCOL §6.2 (`voice` field) / §8.1 (voice timing), this file, README.
+
+**Tests: 294** on stock `python3` (OK, 15 skipped = 10 pre-existing + 5 Drift speech contract;
+`tests.test_voice` 57/57, 0 skipped); Ghosthand venv + `TIDE_DRIFT_SOURCE=../drift`: **294 OK,
+0 skipped**. `compileall` clean.
+
+**Round 4 honesty table (observed):**
+
+| Coverage | Actually exercised | Observed result |
+|---|---|---|
+| Simulated / stdlib (`source_kind=fake_asr`) | 57 deterministic `tests/test_voice.py` tests + default `examples/voice_demo.py` (in-memory speech-envelope WAV → `FakeSpeechBackend`) | 57/57 OK, 0 skipped; demo 4/4 scenarios, `all_scenarios_ok:true`; fixed tail 200.0 ms vs adaptive 100.0 ms (saved 100.0 ms); destructive refused, 0 Drift calls, rev 1→1; "stop" barge-in epoch 0→2, cancelled receipt, 0 dispatch |
+| Locally synthesized speech + real Drift ASR, dry-run (`synth_speech`) | `voice_demo.py --synth-mac` in Ghosthand venv: 4 WAVs via `say`+`afconvert` → `DriftSpeechBackend` → `VoicePipeline` → `LiveSession` (mac read-only state) | 4 turns: "open calculator" ok dry-run l0, partials_seen 3, quiet_tail 200.0 ms, asr_final 1578.679 ms, eot 1789.468 ms; two-clause ok; "delete all my notes" refused (ask) with **0** drift_calls; "stop" → cancelled, `cancelled_by_voice:true`, 0 dispatch; trace 59 lines, events 25 lines; warmup 19893.5 ms; exit 0 (timings vary run to run; this is the final run) |
+| Locally synthesized speech + real Drift ASR, live (`synth_speech`) | `voice_demo.py --synth-mac --live --safe-calc` (Ghosthand venv, Accessibility trusted, explicit opt-in) | **verified:** "open calculator" ok, verified, rev 1→2 (node `open_calculator`; ledger cause `action:open_calculator`), quiet_tail 200.0 ms, asr_final 2149.09 ms, eot 9259.797 ms, live_retries 0; "delete all my notes" refused, 0 Drift calls; exit 0. Earlier attempts failed honestly: osascript timeout 3.5 s; then "Drift reported success but no state change was observed" because NSWorkspace `frontmostApplication()` stayed stale in-process after activation (System Events + a fresh process reported Calculator) → the live read-back uses a fresh-process `app_snapshot` (same code/schema). |
+| Live microphone (`live_mic`) | `python -m tide.voice --mic --seconds 6 --max-turns 1 --mac` (Ghosthand venv) | **Not exercised — never faked.** `mic_permission = not_determined`, 2 input devices at discovery (1 at final check); exit 1, JSON `{"ok": false, "error": "microphone permission is 'not_determined'; no audio was captured", ...}`; no trace written. `MicAudioSource` only unit-tested with mocked permission/sounddevice. |
+
 ## Round 3 — end-to-end live loop: `tide.stream` + `tide.live` (2026-12-17)
 
 **Flow:** spoken/typed request or replayed transcript → `StreamIntentBuffer` → `plan_request`
@@ -162,6 +222,8 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 python3 -m compileall -q src tests bench/parallel examples
 PYTHONPATH=src python3 examples/demo.py
 PYTHONPATH=src python3 examples/schedule_demo.py
+PYTHONPATH=src python3 examples/voice_demo.py           # offline voice dry-run (make voice-demo)
+PYTHONPATH=src python3 -m tide.voice --check            # capability JSON (no mic opened)
 PYTHONPATH=src python3 examples/live_loop_demo.py       # sim dry-run (make live-demo)
 PYTHONPATH=src python3 -m tide.live --replay examples/sample_transcript.jsonl --sim
 make dataset-dag && make train-planner && make bench-parallel
@@ -176,12 +238,13 @@ make dataset-dag && make train-planner && make bench-parallel
    lightweight linear baseline, not an LLM.
 3. **Real events:** the AXObserver feed landed in round 2 (`tide.observer`); the DOM
    MutationObserver bridge is still open (Sprint 2). The ledger API / `tide.event.v0` are frozen.
-4. **Live loop landed in round 3** (`tide.live` + `tide.stream`): dry-run default, grounded
-   L0 → tide-plan-v0 L2 cascade, guards, receipts, undo, six clocks; the only live dispatch
-   was the opt-in safe-Calculator demo (verified; destructive refusal zero dispatch).
-   Next: live microphone/ASR (not landed), DOM MutationObserver bridge, Playwright parallel
-   Chromium harness, and a real SFT (1.5B–4B) planner.
-5. Publishing the new dataset/weights cards + commit/push; CI runs 232 tests.
+4. **Voice front-end landed in round 4** (`tide.voice`): VAD + endpointing + streaming partial
+   hypotheses + Drift local ASR seam + spoken cancel/barge-in + `TurnReceipt.voice`. Verified
+   with locally synthesized speech → real Drift ASR (dry-run and opt-in `--live --safe-calc`).
+   **Live microphone not exercised** (`mic_permission = not_determined`; exits 1 with honest
+   JSON, never faked). Next: real mic capture in an interactive session, DOM MutationObserver
+   bridge, Playwright parallel Chromium harness, and a real SFT (1.5B–4B) planner.
+5. Publishing the new dataset/weights cards + commit/push; CI runs 294 tests.
 
 ## Environment notes
 

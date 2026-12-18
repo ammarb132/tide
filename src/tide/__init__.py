@@ -64,6 +64,22 @@ def __getattr__(name: str):
         from . import stream
 
         return getattr(stream, name)
+    if name in (
+        "AudioChunk",
+        "EndpointTelemetry",
+        "EnergyVAD",
+        "EndpointDetector",
+        "WavAudioSource",
+        "MicAudioSource",
+        "FakeSpeechBackend",
+        "DriftSpeechBackend",
+        "VoicePipeline",
+        "is_cancel_utterance",
+        "pcm16_rms",
+    ):
+        from . import voice
+
+        return getattr(voice, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
@@ -112,5 +128,16 @@ __all__ = [
     "StreamIntentBuffer",
     "load_transcript_jsonl",
     "replay_chunks",
+    "AudioChunk",
+    "EndpointTelemetry",
+    "EnergyVAD",
+    "EndpointDetector",
+    "WavAudioSource",
+    "MicAudioSource",
+    "FakeSpeechBackend",
+    "DriftSpeechBackend",
+    "VoicePipeline",
+    "is_cancel_utterance",
+    "pcm16_rms",
     "__version__",
 ]

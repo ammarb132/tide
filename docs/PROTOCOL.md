@@ -314,7 +314,7 @@ commit concurrently).
 | field | meaning |
 |---|---|
 | `mode` | `dry-run` (default: mapping preview, `verified:false`, zero input) or `live` |
-| `planner_source` | `l0` \| `planner` \| `refusal` \| `override` \| `undo` |
+| `planner_source` | `l0` \| `planner` \| `refusal` \| `override` \| `undo` \| `voice_cancel` |
 | `nodes[].status` | `ok` \| `dry_run` \| `refused` \| `ask` \| `error` \| `skipped` \| `cancelled` |
 | `nodes[].verified` | a live read-back proved the change (never true in dry-run) |
 | `nodes[].drift_calls` | the exact Drift `Decision`s the map produced (the dry-run preview) |
@@ -327,6 +327,63 @@ commit concurrently).
 A destructive text request is a single read-risk `ask` node: `ok:false`, non-empty
 `refusals`, zero dispatch. `undo_stack` lists node ids; the `undo` turn itself is not pushed.
 Unknown receipt fields are additive and must be ignored by consumers.
+
+### 6.2 Additive `voice` field on `tide.receipt.v0` (round 4)
+
+`TurnReceipt.voice` (`dict | None`) is present **only** when a `tide.voice.VoicePipeline`
+produced the turn (`handle_request(..., voice_meta=…)` / `handle_chunk(..., voice_meta=…)`);
+`to_dict()` omits the key when it is `None`, so every round-3 receipt is unchanged.
+`LiveSession.handle_chunk` now also forwards `TranscriptChunk.speech_end_t0` into
+`StreamIntentBuffer.feed(end_of_speech_t0=…)` and `handle_request` accepts the same
+`voice_meta` argument.
+
+```json
+"voice": {
+  "source_kind": "synth_speech", "endpoint_mode": "fixed",
+  "speech_start_t0": 24589.406, "last_audible_t0": 24590.226,
+  "endpoint_t0": 24590.426, "asr_final_t0": 24590.470,
+  "quiet_tail_ms": 200.0, "asr_final_ms": 44.1,
+  "partials_emitted": 3, "stable_partials": 2,
+  "barge_in": false, "cancelled_by_voice": false
+}
+```
+
+| field | meaning |
+|---|---|
+| `source_kind` | `fake_asr` \| `wav_fixture` \| `synth_speech` \| `live_mic` — where the audio came from |
+| `endpoint_mode` | `fixed` (200 ms quiet tail) \| `adaptive` (100 ms, only with stable_partials≥2, conf≥0.85 and a valid non-`ask` plan) |
+| `speech_start_t0` | `time.perf_counter()` of the first speech frame (IDLE→SPEAKING) |
+| `last_audible_t0` | `perf_counter` of the last frame classified as speech by the VAD (incl. its 2-frame hangover) — the **end-of-speech anchor** |
+| `endpoint_t0` | `perf_counter` when the endpointer committed (quiet tail reached, flush at EOF, or max-utterance cap) |
+| `asr_final_t0` | `perf_counter` after the backend's final transcription |
+| `quiet_tail_ms` | `(endpoint_t0 − last_audible_t0) × 1000` — the measured silence tail (≈200 fixed / ≈100 adaptive) |
+| `asr_final_ms` | `(asr_final_t0 − endpoint_t0) × 1000` — final-transcription time |
+| `partials_emitted` | count of streaming partial `TranscriptChunk`s |
+| `stable_partials` | max consecutive identical `(source, plan_digest)` hypotheses seen |
+| `barge_in` | a speech onset happened while a turn was in flight → `CancelEpoch` bumped |
+| `cancelled_by_voice` | a spoken cancel phrase cancelled this utterance (zero Drift dispatch) |
+
+**Timing semantics.** `last_audible_t0`, not `endpoint_t0`, is the anchor of
+`TurnReceipt.end_of_speech_to_first_effect_ms`: the voice pipeline passes it as
+`TranscriptChunk.speech_end_t0` → `StreamIntentBuffer.feed(end_of_speech_t0=…)`, so the latency
+includes the endpoint quiet tail and the ASR finalization (≈ `quiet_tail_ms + asr_final_ms +
+dispatch`). All four anchors share the `time.perf_counter()` clock. For a non-realtime WAV
+fixture the audio timeline is `perf_counter` base + `t_ms`, rebased to `perf_counter` at the
+commit instant (so `quiet_tail_ms` stays the audio-measured tail and the latency stays ≥ 0).
+`StreamIntentBuffer.feed` accepts `end_of_speech_t0=` (falls back to
+`TranscriptChunk.speech_end_t0`, then the clock); a partial dict now also carries
+`stable_partials`.
+
+**Voice cancel / barge-in.** A spoken cancel phrase — exactly one of `stop`, `cancel`,
+`abort`, `never mind`, `nevermind`, `stop that`, `cancel that` after case/punctuation
+normalisation, matched as the **whole** utterance (`type "stop"` and `open StopWatch` are
+not cancel) — calls `session.interrupt()`: `CancelEpoch` bump, zero Drift calls, receipt
+`cancelled:true`, `planner_source:"voice_cancel"`, `nodes:[]`, `voice.cancelled_by_voice:true`.
+A speech onset while `StreamIntentBuffer.in_flight` is set calls
+`on_speech_start(cancel_epoch)` → `CancelEpoch` bump + `in_flight` cleared; queued nodes
+become `cancelled` (same control plane as the round-3 second-final barge-in). A
+high-confidence (≥0.85) cancel partial while a turn is in flight also interrupts.
+Partials remain read-only hypotheses: zero dispatch, `partials_seen` is reported on the final.
 
 ---
 
@@ -365,3 +422,39 @@ Unknown receipt fields are additive and must be ignored by consumers.
   `allow_destructive=True`; stale revisions and repeated no-ops are refused with zero
   dispatch. Every action passes `validate_action` (no raw coordinates) and `type` never
   emits an implicit Enter.
+
+### 8.1 Voice front-end timing and telemetry (round 4)
+
+- **`tide.voice`** (pure stdlib at import): `AudioChunk`, `EndpointTelemetry`, `pcm16_rms`,
+  `EnergyVAD`, `EndpointDetector`, `WavAudioSource`, `MicAudioSource`, `FakeSpeechBackend`,
+  `DriftSpeechBackend`, `VoicePipeline`, `probe()`, `python -m tide.voice`.
+  Audio is **16 kHz mono PCM16**, 20 ms frames = 320 samples = 640 bytes.
+- **Endpointer** — `EndpointDetector` state machine IDLE → SPEAKING → COMMITTED (then IDLE),
+  events `speech_start` / `endpoint` / `dropped`. Fixed quiet tail 200 ms; the adaptive
+  100 ms tail is used only when `adaptive=True` **and** `stable_partials ≥ 2` **and**
+  `conf ≥ 0.85` **and** the last hypothesis is a valid non-`ask` plan — otherwise the full
+  200 ms is waited so a mid-sentence pause is never clipped. `flush()` commits at WAV EOF;
+  `max_utterance_ms` caps an utterance. Blips under `min_speech_ms` are dropped cleanly.
+- **Partials** — `backend.feed(chunk)` returns `TranscriptChunk(final=False)` hypotheses.
+  They go through `StreamIntentBuffer.feed` (plan_fn only) and are never dispatched; the
+  `partial` dict carries `stable_partials`. A final carries `speech_end_t0=last_audible_t0`.
+- **`DriftSpeechBackend`** — lazy import of Drift's `desktop.voice` (numpy/mlx only on first
+  use). Drift has no callback streaming ASR, so Tide drives rolling-buffer partials through
+  the same decode path as `voice.transcribe` (`align_start` → `voice._decode` →
+  `voice.read_command`) at `partial_interval_ms`; `conf = exp(avg_logprob)`. `finalize()`
+  decodes the whole utterance once. Nothing is imported or opened on module import.
+- **`MicAudioSource`** — permission check first (read-only
+  `AVCaptureDevice.authorizationStatusForMediaType_("soun")` via the ObjC runtime); denied /
+  restricted / not_determined or no input device raises `PermissionError` / `RuntimeError`.
+  The sounddevice callback only `put_nowait`s raw PCM into a bounded queue — never ASR or
+  the planner. No fixture fallback; a microphone result is never faked.
+- **CLI safety** — dry-run default; `--live` without `--mac` exits **2**; missing
+  Accessibility trust exits **1** with JSON; `--mic` with permission ≠ `authorized` or no
+  input device exits **1** with JSON and captures nothing. `--check` prints `probe()` JSON
+  (`drift_speech_ok`, `mic_permission`, `input_devices`, discovered speech metadata) and
+  never opens a microphone.
+- **Demo** — `examples/voice_demo.py` (offline stdlib default; `--synth-mac` = `say` +
+  `afconvert` → Drift ASR; `--live --safe-calc` is the only dispatch path; `--mic` honest).
+  `source_kind` is `fake_asr` for the synthetic envelope fixtures, `synth_speech` for
+  locally synthesized speech, `wav_fixture` for an arbitrary 16 kHz WAV and `live_mic` for
+  a real microphone.

@@ -425,9 +425,13 @@ class TurnReceipt:
     clock: dict = field(default_factory=dict)
     end_of_speech_to_first_effect_ms: float | None = None
     partials_seen: int = 0
+    voice: dict | None = None
 
     def to_dict(self) -> dict:
-        return {'schema': self.schema, 'turn_id': self.turn_id, 'utterance': self.utterance, 'mode': self.mode, 'epoch': self.epoch, 'cancelled': bool(self.cancelled), 'ok': bool(self.ok), 'rev_before': self.rev_before, 'rev_after': self.rev_after, 'planner_source': self.planner_source, 'plan': self.plan, 'nodes': [n.to_dict() if hasattr(n, 'to_dict') else n for n in self.nodes], 'refusals': list(self.refusals), 'undo_stack': list(self.undo_stack), 'clock': self.clock, 'end_of_speech_to_first_effect_ms': self.end_of_speech_to_first_effect_ms, 'partials_seen': int(self.partials_seen)}
+        out = {'schema': self.schema, 'turn_id': self.turn_id, 'utterance': self.utterance, 'mode': self.mode, 'epoch': self.epoch, 'cancelled': bool(self.cancelled), 'ok': bool(self.ok), 'rev_before': self.rev_before, 'rev_after': self.rev_after, 'planner_source': self.planner_source, 'plan': self.plan, 'nodes': [n.to_dict() if hasattr(n, 'to_dict') else n for n in self.nodes], 'refusals': list(self.refusals), 'undo_stack': list(self.undo_stack), 'clock': self.clock, 'end_of_speech_to_first_effect_ms': self.end_of_speech_to_first_effect_ms, 'partials_seen': int(self.partials_seen)}
+        if self.voice is not None:
+            out['voice'] = self.voice
+        return out
 
 class DriftLedgerExecutor:
 
@@ -735,7 +739,7 @@ class LiveSession:
             cancelled = True
         return (results, cancelled)
 
-    def handle_request(self, utterance: str, *, end_of_speech_t0: float | None=None, plan_override: dict | None=None, partials_seen: int=0, planner_source: str | None=None) -> TurnReceipt:
+    def handle_request(self, utterance: str, *, end_of_speech_t0: float | None=None, plan_override: dict | None=None, partials_seen: int=0, planner_source: str | None=None, voice_meta: dict | None=None) -> TurnReceipt:
         self._turn_no += 1
         turn_id = f'turn-{self._turn_no:04d}'
         clock = Clock(label=turn_id)
@@ -798,21 +802,21 @@ class LiveSession:
             if ev is not None:
                 abs_t = clock.t0 + ev['t_ms'] / 1000.0
                 eot_ms = round((abs_t - end_of_speech_t0) * 1000.0, 3)
-        receipt = TurnReceipt(turn_id=turn_id, utterance=utterance, mode='live' if self.live else 'dry-run', epoch=epoch_at_start, cancelled=bool(cancelled), ok=bool(ok), rev_before=rev_before, rev_after=self.ledger.rev, planner_source=source, plan=plan, nodes=node_receipts, refusals=refusals, undo_stack=list(self.undo_stack), clock=clock.to_record(), end_of_speech_to_first_effect_ms=eot_ms, partials_seen=int(partials_seen))
+        receipt = TurnReceipt(turn_id=turn_id, utterance=utterance, mode='live' if self.live else 'dry-run', epoch=epoch_at_start, cancelled=bool(cancelled), ok=bool(ok), rev_before=rev_before, rev_after=self.ledger.rev, planner_source=source, plan=plan, nodes=node_receipts, refusals=refusals, undo_stack=list(self.undo_stack), clock=clock.to_record(), end_of_speech_to_first_effect_ms=eot_ms, partials_seen=int(partials_seen), voice=voice_meta)
         self.receipts.append(receipt)
         return receipt
 
-    def handle_chunk(self, chunk: TranscriptChunk):
+    def handle_chunk(self, chunk: TranscriptChunk, *, voice_meta: dict | None=None):
         if self.ledger.rev == 0:
             self.seed_state()
         state = self.ledger.snapshot()
         if not chunk.final:
             return self.buffer.feed(chunk, state, plan_fn=self._plan_hypothesis)
-        res = self.buffer.feed(chunk, state, plan_fn=self._plan_hypothesis, cancel_epoch=self.cancel_epoch)
+        res = self.buffer.feed(chunk, state, plan_fn=self._plan_hypothesis, cancel_epoch=self.cancel_epoch, end_of_speech_t0=chunk.speech_end_t0)
         uid = res.get('utterance_id') or '__utterance__'
         self.buffer.mark_in_flight(uid)
         try:
-            return self.handle_request(res['text'], end_of_speech_t0=res['end_of_speech_t0'], partials_seen=int(res.get('partials_seen', 0)))
+            return self.handle_request(res['text'], end_of_speech_t0=res['end_of_speech_t0'], partials_seen=int(res.get('partials_seen', 0)), voice_meta=voice_meta)
         finally:
             self.buffer.mark_complete(uid)
 

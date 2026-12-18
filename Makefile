@@ -18,3 +18,6 @@ train-planner:
 
 live-demo:
 	PYTHONPATH=src python3 examples/live_loop_demo.py
+
+voice-demo:
+	PYTHONPATH=src python3 examples/voice_demo.py

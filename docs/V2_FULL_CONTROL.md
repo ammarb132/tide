@@ -306,7 +306,7 @@ d1_dag val 94.44%, zero-shot tb-parallel 20/20). See [CURRENT.md](../CURRENT.md)
 - [ ] snapshot cost benchmark: cold vs warm; target <2 ms warm on a 500-node tree (not landed).
 - [x] "delta" format frozen in PROTOCOL.md (`tide.delta.v0` / `tide.event.v0`, §5).
 - [x] `tide.drift_engine` — action bridge to the real Drift engine (`EverydayActions.execute`); dry-run by default, live path verifies via read-only AX read-back with a bounded settle retry; 29 stdlib tests + 4 Drift contract tests. Live dispatch was first exercised in round 3 only by the opt-in `--live --safe-calc` Calculator demo (verified read-back, rev 1→2; destructive request refused with zero dispatch).
-- [x] `tide.stream` — `TranscriptChunk` JSONL replay, `StreamIntentBuffer`: partial (`final=false`) is a read-only hypothesis and is never executed; final stamps `end_of_speech_t0`; a second final while an utterance is in flight bumps `CancelEpoch` (barge-in). **Replayed JSONL / typed input only — no live microphone or ASR.**
+- [x] `tide.stream` — `TranscriptChunk` JSONL replay, `StreamIntentBuffer`: partial (`final=false`) is a read-only hypothesis and is never executed; final stamps `end_of_speech_t0`; a second final while an utterance is in flight bumps `CancelEpoch` (barge-in). Round 4 adds `tide.voice` audio input (see Sprint 4) and the additive `speech_end_t0` / `stable_partials` / `on_speech_start` hooks.
 - [x] `tide.live` — destructive-intent refusal, grounded L0 parser (open/focus/set_window/scroll/type/press/undo; label-grounded clicks refused when missing/ambiguous/secure/disabled), L2 `tide-plan-v0` cascade with validation, `DriftLedgerExecutor` (cancel/ask/destructive/mapping/stale-rev/loop guards + six clocks), `TurnReceipt` (`tide.receipt.v0`, PROTOCOL §6.1/§8), undo journal, `LiveSession`, `python -m tide.live` CLI. Dry-run default; only the opt-in safe-Calculator live demo has dispatched real input.
 - [x] `tide.receipt.v0` documented (PROTOCOL §6.1 / §8); additive — no v0 state/action/plan schema changed.
 
@@ -316,15 +316,17 @@ d1_dag val 94.44%, zero-shot tb-parallel 20/20). See [CURRENT.md](../CURRENT.md)
 - [x] cancel / stale-rev tests; loop guard — landed for the live Drift ledger loop (`DriftLedgerExecutor`, `tests/test_live.py`); speculator prep-only is **not landed**.
 
 ### Sprint 4 — the model team (week 3–5)
-- [x] streaming transcript seam (partial hypotheses + final commit + barge-in) — replayed JSONL / typed input only; **no live ASR model**.
-- [ ] live microphone / audio capture / VAD / streaming ASR — **not landed** (Sprint 5).
+- [x] streaming transcript seam (partial hypotheses + final commit + barge-in) — replayed JSONL / typed input in round 3; **round 4 adds real audio** through `tide.voice`.
+- [x] **round 4 — voice front-end** (`tide.voice`, pure stdlib at import): `EnergyVAD` + `EndpointDetector` (fixed 200 ms tail; adaptive 100 ms only with ≥2 stable partials, conf ≥0.85 and a valid non-`ask` plan), `WavAudioSource` (strict 16 kHz mono PCM16), `MicAudioSource` (permission check first; queue-only callback), `FakeSpeechBackend`, `DriftSpeechBackend` (lazy Drift ASR; rolling-buffer partials via the `voice.transcribe` decode path; `conf = exp(avg_logprob)`), `VoicePipeline` (speech-start barge-in via `CancelEpoch`, read-only partials, spoken cancel phrases, final → `LiveSession` with `TurnReceipt.voice`), `probe()`, `python -m tide.voice`, `examples/voice_demo.py`, `make voice-demo`. Additive receipt field documented in PROTOCOL §6.2/§8.1. 57 deterministic stdlib tests + 5 Drift speech contract tests; locally synthesized speech → real Drift ASR verified (dry-run and opt-in `--live --safe-calc`).
+- [ ] live microphone — **not exercised** (observed `mic_permission = not_determined`, 2 input devices; the CLI exits 1 with honest JSON and captures nothing). `MicAudioSource` is only unit-tested with mocked permission/sounddevice. **Never faked.**
 - [ ] gate v1: candidate recall on paraphrase; features from ledger deltas (not landed).
 - [ ] planner SFT (1.5B–4B): emits `{"nodes":[{id,op,args,deps,key,expect}], "confidence":…}` —
   constrained JSON, trained on generated + ledger data — **not landed**; `tide-plan-v0` is still the stdlib linear baseline.
 - [ ] verifier model + expected-diff check (the deterministic `expect`/read-back check landed in `tide.executor` / `tide.live`; no learned verifier model).
 
 ### Sprint 5 — full duplex + polish (week 5–7)
-- [ ] audio encoder/adapter; streaming output; interruption (only the `CancelEpoch` barge-in control plane landed in round 3 — no audio).
+- [x] **audio input + interruption control plane** (round 4): VAD, endpointing, streaming partial hypotheses, speech-start barge-in via `CancelEpoch`, spoken cancel phrase → `session.interrupt()` with zero Drift dispatch. **Not duplex**: no audio encoder/adapter and no streaming audio output.
+- [ ] audio encoder/adapter; streaming output (audio in exists via `tide.voice`; audio out does not).
 - [ ] speculation with undo receipts — **partial:** the undo journal landed (`LiveSession.undo_last`, `NodeReceipt.undoable`, `undo_stack`); speculation is not landed.
 - publish: TideBench V2 results, demo video, "how it works" blog.
 
