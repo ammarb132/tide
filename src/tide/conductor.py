@@ -99,6 +99,7 @@ _MODELS = (
     ("tide-gate-v1", "models/tide-gate-v1/weights.json"),
     ("tide-plan-v1", "models/tide-plan-v1/weights.json"),
     ("tide-verifier-v0", "models/tide-verifier-v0/weights.json"),
+    ("tide-intent-v0", "models/tide-intent-v0/weights.json"),
 )
 # Hard policy: local neural TTS only.  These are never spoken by Tide.
 BUILTIN_TTS_NAMES = ("say", "macos", "mac_say", "nsspeech", "avspeech", "system")
@@ -152,6 +153,8 @@ class ConductorConfig:
     gate_model: str | None = None
     planner_model: str | None = None
     verifier_model: str | None = None
+    stream_intent: str = "off"
+    stream_intent_model: str | None = None
     profile: str | None = None
 
     def __getitem__(self, key: str) -> Any:
@@ -179,6 +182,9 @@ class ConductorConfig:
             raise ValueError(f"speculate must be one of {', '.join(SPECULATION_MODES)}")
         if _norm_speak(self.speak) not in SPEAK_MODES:
             raise ValueError(f"speak must be one of {', '.join(SPEAK_MODES)}")
+        if _norm_speak(self.stream_intent) not in ("off", "v0"):
+            raise ValueError("stream_intent must be one of off, v0")
+        object.__setattr__(self, "stream_intent", _norm_speak(self.stream_intent))
         if isinstance(self.max_parallel, bool) or not isinstance(self.max_parallel, int) or self.max_parallel < 1:
             raise ValueError("max_parallel must be an integer >= 1")
         try:
@@ -1025,7 +1031,8 @@ class TideConductor(_LiveSessionBase):
                  source: str | Path | None = None, live: bool | None = None,
                  allow_destructive: bool | None = None,
                  max_parallel: int | None = None,
-                 browser_transport: Any = None):
+                 browser_transport: Any = None,
+                 stream_intent: Any = None):
         cfg = config if config is not None else profile_config(DEFAULT_PROFILE)
         if not isinstance(cfg, ConductorConfig):
             raise TypeError("config must be a ConductorConfig")
@@ -1158,6 +1165,22 @@ class TideConductor(_LiveSessionBase):
             verifier_obj = verifier if verifier is not None else VerifierV0.load(
                 _model_path(cfg.verifier_model, "models/tide-verifier-v0")
             )
+        # Streaming partial-intent model (off by default; additive).
+        intent_obj: Any = None
+        if stream_intent is not None:
+            if isinstance(stream_intent, str):
+                key = _norm_speak(stream_intent)
+                if key == "v0":
+                    from .stream_intent import StreamingIntentModel as _SIM
+                    intent_obj = _SIM.load(_model_path(cfg.stream_intent_model, "models/tide-intent-v0"))
+                elif key not in ("", "off"):
+                    raise ValueError("stream_intent must be one of off, v0")
+            else:
+                intent_obj = stream_intent
+        elif cfg.stream_intent == "v0":
+            from .stream_intent import StreamingIntentModel as _SIM
+            intent_obj = _SIM.load(_model_path(cfg.stream_intent_model, "models/tide-intent-v0"))
+        self._intent_obj = intent_obj
         self._gate_obj = gate
         self._planner_obj = planner
         self._verifier_obj = verifier_obj
@@ -1186,6 +1209,7 @@ class TideConductor(_LiveSessionBase):
             max_parallel=int(cfg.max_parallel), settle_ms=250.0 if self.world_kind == "mac" else 0.0,
             state_fn=sf, speculate=spec_arg, speak=speak_arg, gate=None,
             verifier=verifier_obj, verifier_mode=cfg.verifier,
+            stream_intent=intent_obj,
         )
         self.planner = planner
         self.gate = gate
@@ -1786,6 +1810,7 @@ class TideConductor(_LiveSessionBase):
                 "verifier": self.config.verifier, "allow_destructive": bool(self.allow_destructive),
                 "max_parallel": int(self.max_parallel),
                 "l0_enabled": bool(self.config.l0_enabled),
+                "stream_intent": self.config.stream_intent,
             },
         })
         return base
@@ -1918,6 +1943,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--verifier", choices=["off", "advisory", "strict"], default=None)
     p.add_argument("--verifier-model", default=None)
     p.add_argument("--speculate", choices=["off", "prep", "pre_exec"], default=None)
+    p.add_argument("--stream-intent", choices=["off", "v0"], default=None,
+                   help="additive streaming partial-intent model (default off)")
+    p.add_argument("--stream-intent-model", default=None,
+                   help="streaming intent model directory or weights.json")
     p.add_argument("--speak", default=None, help="local voice output: off/dry_run/fake/auto/phonon/kokoro (macOS built-in TTS rejected)")
     p.add_argument("--request", action="append", default=[], help="typed request (repeatable for multi-turn)")
     p.add_argument("--replay", default=None, help="replay a transcript JSONL")
@@ -2028,6 +2057,10 @@ def main(argv: list[str] | None = None) -> int:
         overrides["speculate"] = args.speculate
     if args.speak is not None:
         overrides["speak"] = args.speak
+    if args.stream_intent is not None:
+        overrides["stream_intent"] = args.stream_intent
+    if args.stream_intent_model is not None:
+        overrides["stream_intent_model"] = args.stream_intent_model
     try:
         cfg = profile_config(profile_name, **overrides)
     except ValueError as e:

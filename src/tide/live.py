@@ -800,9 +800,20 @@ class DriftLedgerExecutor:
     def execute(self, node) -> Outcome:
         return self(node)
 
+def _plan_is_actionable(plan) -> bool:
+    """True when a hypothesis plan is valid and its first node is not an ask."""
+    if not isinstance(plan, dict) or validate_plan_dict(plan):
+        return False
+    nodes = plan.get("nodes") or []
+    if not nodes or not isinstance(nodes[0], dict):
+        return False
+    action = nodes[0].get("action") if isinstance(nodes[0].get("action"), dict) else {}
+    return str(action.get("op") or "") not in ("", "ask")
+
+
 class LiveSession:
 
-    def __init__(self, *, ledger: Ledger | None=None, engine: DriftEngine | None=None, observer=None, planner=None, live: bool | None=None, allow_destructive: bool=False, check_rev: bool=True, loop_guard: bool=True, max_parallel: int=1, settle_ms: float=250.0, state_fn=None, source=None, transport=None, start_observer: bool=False, speculate: str | 'SpeculationPolicy' = 'off', speak: str | SpeechPolicy | SpeechController = 'off', gate=None, verifier=None, verifier_mode: str='advisory'):
+    def __init__(self, *, ledger: Ledger | None=None, engine: DriftEngine | None=None, observer=None, planner=None, live: bool | None=None, allow_destructive: bool=False, check_rev: bool=True, loop_guard: bool=True, max_parallel: int=1, settle_ms: float=250.0, state_fn=None, source=None, transport=None, start_observer: bool=False, speculate: str | 'SpeculationPolicy' = 'off', speak: str | SpeechPolicy | SpeechController = 'off', gate=None, verifier=None, verifier_mode: str='advisory', stream_intent=None):
         if verifier_mode not in VERIFIER_MODES:
             raise ValueError(f"verifier_mode must be one of {', '.join(VERIFIER_MODES)}")
         self.ledger = ledger if ledger is not None else Ledger()
@@ -847,6 +858,37 @@ class LiveSession:
         self.last_error: str | None = None
         self._observer_started = False
         self.speaker = build_speech_controller(speak, cancel_epoch=self.cancel_epoch)
+        # Round 12 additive streaming-intent hook. None / "off" keeps the
+        # pre-Round-12 code path byte-for-byte identical.
+        self.stream_intent_model = None
+        self._intent_tracker = None
+        if stream_intent is not None:
+            from .stream_intent import (
+                DEFAULT_WEIGHTS as _SI_DEFAULT_WEIGHTS,
+                StreamingIntentModel as _SIModel,
+                StreamingIntentTracker as _SITracker,
+            )
+            si = stream_intent
+            model = None
+            if isinstance(si, str):
+                key = si.strip()
+                if key not in ("", "off"):
+                    if key == "v0":
+                        model = _SIModel.load(_SI_DEFAULT_WEIGHTS)
+                    else:
+                        path = Path(key).expanduser()
+                        if path.is_dir():
+                            path = path / "weights.json"
+                        if not path.is_file():
+                            raise ValueError(f"unknown stream_intent {stream_intent!r}; expected 'off', 'v0' or a model path")
+                        model = _SIModel.load(path)
+            elif hasattr(si, "predict") and hasattr(si, "weights"):
+                model = si
+            else:
+                raise ValueError("stream_intent must be None, 'off', 'v0', a model path or StreamingIntentModel")
+            if model is not None:
+                self.stream_intent_model = model
+                self._intent_tracker = _SITracker(model)
         self.executor = DriftLedgerExecutor(self.ledger, self.engine, observer=self.observer, allow_destructive=self.allow_destructive, check_rev=self.check_rev, loop_guard=self.loop_guard, clock=None, cancel_token=None, settle_ms=self.settle_ms, on_node_complete=self._on_node_complete, verifier=self.verifier, verifier_mode=self.verifier_mode)
         self.executor.live = self.live
         if start_observer and self.observer is not None:
@@ -1189,7 +1231,41 @@ class LiveSession:
                     if had_active or creceipts:
                         self._last_cancel_speculation = csum.to_dict()
                 state = self.speculator.planning_state(uid_now, state)
-            res = self.buffer.feed(chunk, state, plan_fn=self._plan_hypothesis)
+            intent_decision = None
+            plan_fn = self._plan_hypothesis
+            if self._intent_tracker is not None:
+                try:
+                    from .candidates import ledger_context_from_ledger as _ledger_ctx_fn
+                    ledger_ctx = _ledger_ctx_fn(self.ledger)
+                    # A baseline seed snapshot (rev<=1, no action transition) is
+                    # not user history: do not let its delta distract a fresh
+                    # first utterance.  Real prior turns keep full ledger context.
+                    if int(self.ledger.rev) <= 1 and not getattr(ledger_ctx, "recent_transitions", None):
+                        ledger_ctx = {}
+                except Exception:
+                    ledger_ctx = {}
+                decision = self._intent_tracker.update(
+                    chunk.utterance_id or "", chunk.text, state,
+                    ledger_ctx=ledger_ctx, t_ms=chunk.t_ms,
+                )
+                intent_decision = decision.to_dict()
+                if decision.trigger == "cancel":
+                    self._intent_tracker.reset()
+                base_plan_fn = self._plan_hypothesis
+
+                def plan_fn(text, st, _base=base_plan_fn, _decision=intent_decision):
+                    _trig = _decision.get("trigger")
+                    if _trig in ("refuse", "cancel"):
+                        return None
+                    base_res = _base(text, st)
+                    plan_obj = base_res[0] if isinstance(base_res, tuple) and len(base_res) == 2 else base_res
+                    if _trig in ("prep", "pre_exec") and isinstance(_decision.get("plan"), dict):
+                        if not _plan_is_actionable(plan_obj):
+                            return (copy.deepcopy(_decision["plan"]), "stream_intent_v0")
+                    return base_res
+            res = self.buffer.feed(chunk, state, plan_fn=plan_fn)
+            if intent_decision is not None:
+                res["stream_intent"] = intent_decision
             if self.speculator is not None:
                 out = self.speculator.on_partial(
                     chunk,
@@ -1199,14 +1275,19 @@ class LiveSession:
                     executor=self.executor,
                     cancel_epoch=self.cancel_epoch,
                     live=self.live,
+                    intent_decision=intent_decision,
                 )
                 res['dispatched_now'] = int(out.get('dispatched_now', 0))
                 if out.get('speculation') is not None:
                     res['speculation'] = out['speculation']
                 if out.get('applied') is not None:
                     res['applied'] = out['applied']
+                if out.get('undo_receipts'):
+                    self.undo_receipts.extend(out.get('undo_receipts') or [])
             return res
         res = self.buffer.feed(chunk, state, plan_fn=self._plan_hypothesis, cancel_epoch=self.cancel_epoch, end_of_speech_t0=chunk.speech_end_t0)
+        if self._intent_tracker is not None:
+            self._intent_tracker.reset()
         if res.get('barge_in') or self.speaker.is_speaking():
             self.stop_speaking('barge_in')
         uid = res.get('utterance_id') or '__utterance__'
@@ -1248,6 +1329,8 @@ class LiveSession:
     def interrupt(self, reason: str = 'cancelled') -> int:
         self.stop_speaking(reason)
         self.buffer.interrupt()
+        if self._intent_tracker is not None:
+            self._intent_tracker.reset()
         epoch = self.cancel_epoch.bump()
         if self.speculator is not None:
             csum, creceipts, had_active = self.speculator.cancel_turn(
@@ -1292,7 +1375,11 @@ class LiveSession:
         return n
 
     def status(self) -> dict:
-        return {'mode': 'live' if self.live else 'dry-run', 'rev': self.ledger.rev, 'turns': len(self.receipts), 'undo_stack': list(self.undo_stack), 'epoch': self.cancel_epoch.epoch, 'allow_destructive': self.allow_destructive, 'observer': self._observer_started, 'speculate': self.speculator.policy.mode if self.speculator is not None else 'off', 'undo_receipts': len(self.undo_receipts), 'speak': self.speaker.mode, 'speaking': self.speaker.is_speaking(), 'verifier': self.verifier_mode if self.verifier is not None else 'off'}
+        out = {'mode': 'live' if self.live else 'dry-run', 'rev': self.ledger.rev, 'turns': len(self.receipts), 'undo_stack': list(self.undo_stack), 'epoch': self.cancel_epoch.epoch, 'allow_destructive': self.allow_destructive, 'observer': self._observer_started, 'speculate': self.speculator.policy.mode if self.speculator is not None else 'off', 'undo_receipts': len(self.undo_receipts), 'speak': self.speaker.mode, 'speaking': self.speaker.is_speaking(), 'verifier': self.verifier_mode if self.verifier is not None else 'off'}
+        if self._intent_tracker is not None:
+            out['stream_intent'] = 'v0'
+            out['stream_intent_version'] = 'tide-intent-v0'
+        return out
 
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog='python -m tide.live', description='Tide live loop (dry-run by default; --live is explicit).')
@@ -1315,6 +1402,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument('--verifier-model', default='models/tide-verifier-v0', help='verifier model directory or weights.json')
     p.add_argument('--planner', choices=['v0', 'v1'], default='v0', help='planner model family (default v0: tide-plan-v0; v1: ledger-grounded tide-plan-v1)')
     p.add_argument('--planner-model', default='models/tide-plan-v1', help='planner v1 model directory or weights.json')
+    p.add_argument('--stream-intent', choices=['off', 'v0'], default='off', help='additive streaming partial-intent model (default off)')
+    p.add_argument('--stream-intent-model', default=None, help='streaming intent model directory or weights.json')
     return p
 
 def _load_live_verifier(args):
@@ -1338,6 +1427,18 @@ def _load_live_planner(args):
         path = DEFAULT_WEIGHTS
     return PlannerV1.load(path)
 
+def _load_live_stream_intent(args):
+    mode = getattr(args, 'stream_intent', 'off') or 'off'
+    if mode == 'off':
+        return None
+    from .stream_intent import DEFAULT_WEIGHTS, StreamingIntentModel
+    raw = getattr(args, 'stream_intent_model', None)
+    path = Path(raw).expanduser() if raw else DEFAULT_WEIGHTS
+    if path.is_dir():
+        path = path / 'weights.json'
+    return StreamingIntentModel.load(path)
+
+
 def _sim_session(args) -> LiveSession:
     from .world import MultiAppWorld
     world = MultiAppWorld({})
@@ -1346,7 +1447,7 @@ def _sim_session(args) -> LiveSession:
     ledger.ingest_snapshot(snap, source='sim', what='baseline', cause='external')
     engine = DriftEngine(live=False, state_fn=ledger.snapshot)
     verifier_mode = getattr(args, 'verifier', 'off')
-    return LiveSession(ledger=ledger, engine=engine, planner=_load_live_planner(args), live=False, allow_destructive=args.allow_destructive, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'), speak=getattr(args, 'speak', 'off'), verifier=_load_live_verifier(args), verifier_mode=verifier_mode)
+    return LiveSession(ledger=ledger, engine=engine, planner=_load_live_planner(args), live=False, allow_destructive=args.allow_destructive, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'), speak=getattr(args, 'speak', 'off'), verifier=_load_live_verifier(args), verifier_mode=verifier_mode, stream_intent=_load_live_stream_intent(args))
 
 def _mac_session(args) -> LiveSession:
     from .mac import app_snapshot
@@ -1359,7 +1460,7 @@ def _mac_session(args) -> LiveSession:
     state_fn = observer._take_snapshot
     engine = DriftEngine(live=bool(args.live), source=args.source, state_fn=state_fn, settle_ms=250.0)
     verifier_mode = getattr(args, 'verifier', 'off')
-    session = LiveSession(ledger=ledger, engine=engine, observer=observer, planner=_load_live_planner(args), live=bool(args.live), allow_destructive=args.allow_destructive, state_fn=state_fn, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'), speak=getattr(args, 'speak', 'off'), verifier=_load_live_verifier(args), verifier_mode=verifier_mode)
+    session = LiveSession(ledger=ledger, engine=engine, observer=observer, planner=_load_live_planner(args), live=bool(args.live), allow_destructive=args.allow_destructive, state_fn=state_fn, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'), speak=getattr(args, 'speak', 'off'), verifier=_load_live_verifier(args), verifier_mode=verifier_mode, stream_intent=_load_live_stream_intent(args))
     if args.observe:
         session.start_observer()
     return session

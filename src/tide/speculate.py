@@ -186,9 +186,12 @@ class SpeculationSummary:
     applied_nodes: list[dict] = field(default_factory=list)
     dispatched_now: int = 0
     prepared: bool = False
+    # Round 12 additive: last streaming-intent trigger (omitted when None so
+    # every pre-Round-12 snapshot stays byte-identical).
+    intent_trigger: str | None = None
 
     def to_dict(self) -> dict:
-        return {
+        out_dict = {
             "mode": self.mode,
             "configured_mode": self.configured_mode,
             "dry_run_downgraded": bool(self.dry_run_downgraded),
@@ -210,6 +213,9 @@ class SpeculationSummary:
             "dispatched_now": int(self.dispatched_now),
             "prepared": bool(self.prepared),
         }
+        if self.intent_trigger is not None:
+            out_dict["intent_trigger"] = str(self.intent_trigger)
+        return out_dict
 
 
 def _norm_action(action: dict) -> dict:
@@ -438,6 +444,7 @@ class Speculator:
         self._adopted_nodes: list[str] = []
         self._undone_nodes: list[str] = []
         self.dry_run_downgraded: bool = False
+        self._intent_trigger: str | None = None
 
     # -- state helpers -------------------------------------------------------
     def _clear_turn(self, *, clear_dry_run: bool = False) -> None:
@@ -455,6 +462,7 @@ class Speculator:
         self.blocked_nodes = []
         self._adopted_nodes = []
         self._undone_nodes = []
+        self._intent_trigger = None
         if clear_dry_run:
             self.dry_run_downgraded = False
 
@@ -527,6 +535,7 @@ class Speculator:
             ],
             dispatched_now=int(dispatched_now),
             prepared=self.prepared is not None,
+            intent_trigger=self._intent_trigger,
         )
         return s
 
@@ -687,15 +696,51 @@ class Speculator:
         cancel_epoch,
         live: bool,
         clock=None,
+        intent_decision: dict | None = None,
     ) -> dict:
+        self._intent_trigger = None
         if self.policy.mode == "off":
             return {"action": "off", "dispatched_now": 0, "speculation": None}
+        if intent_decision is None and isinstance(partial_res, dict):
+            maybe = partial_res.get("stream_intent")
+            if isinstance(maybe, dict):
+                intent_decision = maybe
+        intent_present = isinstance(intent_decision, dict)
+        if intent_present:
+            self._intent_trigger = str(intent_decision.get("trigger", "wait") or "wait")
         if self.policy.mode == "pre_exec" and not live:
             self.dry_run_downgraded = True
 
         uid = str(getattr(chunk, "utterance_id", "") or "")
-        self._begin_utterance(uid, state, ledger, cancel_epoch)
         text = str(getattr(chunk, "text", "") or "")
+        if intent_present and self._intent_trigger in ("refuse", "cancel"):
+            rollback_reason = "safety_guard" if self._intent_trigger == "refuse" else "cancelled"
+            receipts: list[UndoReceipt] = []
+            if self.applied:
+                receipts = self.rollback_all(
+                    rollback_reason, ledger=ledger, executor=executor, live=live
+                )
+            self.prepared = None
+            self._block(None, None, f"stream_intent:{self._intent_trigger}")
+            summary = self._summary("blocked", dispatched_now=0)
+            out = {
+                "action": "blocked",
+                "dispatched_now": 0,
+                "speculation": summary.to_dict(),
+            }
+            if receipts:
+                out["undo_receipts"] = list(receipts)
+            return out
+        if intent_present and self._intent_trigger == "wait":
+            self._block(None, None, "stream_intent:wait_below_threshold", kind="gate")
+            summary = self._summary("none", dispatched_now=0)
+            return {
+                "action": "prep_gated",
+                "dispatched_now": 0,
+                "speculation": summary.to_dict(),
+                "applied": [a.node.id for a in self.applied],
+            }
+        self._begin_utterance(uid, state, ledger, cancel_epoch)
         plan = partial_res.get("hypothesis_plan") if isinstance(partial_res, dict) else None
         source = partial_res.get("source") if isinstance(partial_res, dict) else None
         errs = []
@@ -739,6 +784,33 @@ class Speculator:
             summary = self._summary("none", dispatched_now=0)
             return {"action": "prep", "dispatched_now": 0, "speculation": summary.to_dict()}
 
+        if intent_present and self._intent_trigger == "prep":
+            # Tier-1 only: reconcile any already-applied speculative prefix with
+            # this hypothesis, but never dispatch new Tier-2 work.
+            match = 0
+            while (
+                match < len(self.applied)
+                and match < len(nodes)
+                and self.applied[match].canonical_sig == _canonical_sig(nodes[match])
+            ):
+                self.applied[match].node = nodes[match]
+                match += 1
+            if match < len(self.applied):
+                self.rollback_all(
+                    "hypothesis_changed",
+                    ledger=ledger,
+                    executor=executor,
+                    live=live,
+                    count=len(self.applied) - match,
+                )
+            summary = self._summary("none", dispatched_now=0)
+            return {
+                "action": "prep",
+                "dispatched_now": 0,
+                "speculation": summary.to_dict(),
+                "applied": [a.node.id for a in self.applied],
+            }
+
         if not live:
             self.dry_run_downgraded = True
             summary = self._summary("none", dispatched_now=0)
@@ -750,6 +822,27 @@ class Speculator:
 
         conf = float(getattr(chunk, "conf", 1.0) or 0.0)
         stable = int(partial_res.get("stable_partials", 0) or 0) if isinstance(partial_res, dict) else 0
+        if intent_present and self._intent_trigger == "pre_exec":
+            intent_conf = float(intent_decision.get("confidence", 0.0) or 0.0)
+            intent_stable = int(intent_decision.get("stable_count", 0) or 0)
+            intent_safe = bool(intent_decision.get("safe_for_pre_exec", False))
+            conf = min(conf, intent_conf)
+            stable = max(stable, intent_stable)
+            if not intent_safe or conf < self.policy.min_conf or stable < self.policy.min_stable_partials:
+                self._block(
+                    None,
+                    None,
+                    f"stream_intent: pre_exec gate safe={intent_safe} conf {conf:.3f} >= {self.policy.min_conf} "
+                    f"stable {stable} >= {self.policy.min_stable_partials}",
+                    kind="gate",
+                )
+                summary = self._summary("none", dispatched_now=0)
+                return {
+                    "action": "prep",
+                    "dispatched_now": 0,
+                    "speculation": summary.to_dict(),
+                    "applied": [a.node.id for a in self.applied],
+                }
         epoch_now = int(getattr(cancel_epoch, "epoch", 0))
         if epoch_now != self.base_epoch:
             if self.applied:

@@ -1,4 +1,4 @@
-.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check
+.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check dataset-stream-intent train-stream-intent bench-stream-intent stream-intent-demo
 
 PYTHON ?= python3
 
@@ -85,3 +85,15 @@ conductor-demo:
 
 conductor-check:
 	PYTHONPATH=src $(PYTHON) -m tide.conductor --check
+
+dataset-stream-intent:
+	PYTHONPATH=src $(PYTHON) -m tide.generate_stream_intent data/d5_stream_intent 0
+
+train-stream-intent:
+	PYTHONPATH=src $(PYTHON) -m tide.stream_intent train --data data/d5_stream_intent/examples.jsonl --out models/tide-intent-v0 --seed 0
+
+bench-stream-intent:
+	PYTHONPATH=src:. $(PYTHON) -m bench.stream_intent.run --out bench/stream_intent/out
+
+stream-intent-demo:
+	PYTHONPATH=src $(PYTHON) examples/stream_intent_demo.py

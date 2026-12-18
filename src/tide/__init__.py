@@ -183,6 +183,16 @@ def __getattr__(name: str):
         from . import conductor
 
         return getattr(conductor, name)
+    if name in (
+        "STREAM_INTENT_TRIGGERS",
+        "StreamingIntentCandidate",
+        "StreamingIntentDecision",
+        "StreamingIntentModel",
+        "StreamingIntentTracker",
+    ):
+        from . import stream_intent
+
+        return getattr(stream_intent, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
@@ -303,5 +313,10 @@ __all__ = [
     "DESTRUCTIVE_ELEMENT_IDS",
     "LABEL_ORDER_V1",
     "PLAN_V1_LABELS",
+    "STREAM_INTENT_TRIGGERS",
+    "StreamingIntentCandidate",
+    "StreamingIntentDecision",
+    "StreamingIntentModel",
+    "StreamingIntentTracker",
     "__version__",
 ]

@@ -189,6 +189,10 @@ class EndpointTelemetry:
     # Additive (round 7): only serialized when voice actually interrupted TTS.
     speech_barge_in: bool = False
     barge_in_stop_ms: float | None = None
+    # Additive (round 12): streaming-intent telemetry, omitted when all None.
+    intent_first_trigger_ms: float | None = None
+    intent_trigger_tier: str | None = None
+    intent_confidence: float | None = None
 
     def to_dict(self) -> dict:
         out: dict = {}
@@ -217,6 +221,18 @@ class EndpointTelemetry:
             out["speech_barge_in"] = bool(self.speech_barge_in)
             out["barge_in_stop_ms"] = (
                 None if self.barge_in_stop_ms is None else round(float(self.barge_in_stop_ms), 3)
+            )
+        if (
+            self.intent_first_trigger_ms is not None
+            or self.intent_trigger_tier is not None
+            or self.intent_confidence is not None
+        ):
+            out["intent_first_trigger_ms"] = (
+                None if self.intent_first_trigger_ms is None else round(float(self.intent_first_trigger_ms), 3)
+            )
+            out["intent_trigger_tier"] = self.intent_trigger_tier
+            out["intent_confidence"] = (
+                None if self.intent_confidence is None else round(float(self.intent_confidence), 6)
             )
         return out
 
@@ -1130,7 +1146,36 @@ class VoicePipeline:
         stable = int(res.get("stable_partials", 0) or 0)
         conf = float(chunk.conf)
         actionable = is_actionable_plan(res.get("hypothesis_plan"))
-        self.endpointer.update_hypothesis(stable, conf, actionable)
+        # Round 12 additive conservative adaptive-endpointing gate: an
+        # uncertain streaming-intent prefix never shortens the endpoint tail.
+        si = res.get("stream_intent")
+        endpointer_actionable = actionable
+        endpointer_conf = conf
+        if isinstance(si, dict):
+            current.setdefault("first_partial_t0", time.perf_counter())
+            try:
+                si_conf = float(si.get("confidence", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                si_conf = 0.0
+            telemetry.intent_trigger_tier = str(si.get("trigger", "wait") or "wait")
+            telemetry.intent_confidence = si_conf
+            if (
+                telemetry.intent_first_trigger_ms is None
+                and str(si.get("trigger")) in ("prep", "pre_exec")
+            ):
+                base_t0 = telemetry.speech_start_t0
+                if base_t0 is None:
+                    base_t0 = current.get("first_partial_t0", time.perf_counter())
+                telemetry.intent_first_trigger_ms = round(
+                    max(0.0, (time.perf_counter() - float(base_t0)) * 1000.0), 3
+                )
+            endpointer_actionable = bool(
+                actionable
+                and str(si.get("trigger")) in ("prep", "pre_exec")
+                and not bool(si.get("abstained", True))
+            )
+            endpointer_conf = min(conf, si_conf)
+        self.endpointer.update_hypothesis(stable, endpointer_conf, endpointer_actionable)
         telemetry.stable_partials = max(telemetry.stable_partials, stable)
         plan = res.get("hypothesis_plan")
         nodes = plan.get("nodes") if isinstance(plan, dict) else None
@@ -1150,6 +1195,8 @@ class VoicePipeline:
         }
         if isinstance(spec, dict):
             event["speculation"] = spec
+        if isinstance(si, dict):
+            event["stream_intent"] = si
         self._emit(event)
 
     # -- commit --------------------------------------------------------------
@@ -1594,6 +1641,13 @@ def _build_parser() -> argparse.ArgumentParser:
         default="off",
         help="local neural voice output mode (default off: no audio)",
     )
+    p.add_argument(
+        "--stream-intent",
+        choices=["off", "v0"],
+        default="off",
+        help="additive streaming partial-intent model (default off)",
+    )
+    p.add_argument("--stream-intent-model", default=None, help="streaming intent model directory or weights.json")
     return p
 
 
@@ -1635,6 +1689,8 @@ def _session_for(args) -> LiveSession:
         observe=False,
         speculate=getattr(args, "speculate", "off"),
         speak=getattr(args, "speak", "off"),
+        stream_intent=getattr(args, "stream_intent", "off"),
+        stream_intent_model=getattr(args, "stream_intent_model", None),
     )
     if args.mac:
         return _mac_session(ns)

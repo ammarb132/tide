@@ -85,6 +85,47 @@ Full beats legacy by **+64 pp** (criterion ≥30 pp); per-category full 5/5 in a
 **Honest limits.** The run-of-record is deterministic synthetic-world evidence: it proves the orchestration/safety/ledger/speculation/voice-control wiring, not real-desktop reliability. Real Chrome-level reliability, live Mac dispatch, live microphone and neural SFT planners remain for later rounds. Existing pre-Round-11 tests kept their 17 optional stock skips; the 51 new conductor tests have 0 skips.
 
 
+## Round 12 — streaming partial intent: `tide-intent-v0` (2026-12-18)
+
+**What it does.** A tiny pure-stdlib streaming partial-intent model watches ASR prefixes
+(e.g. `"um open"` → `"um open cal"`) and emits one of `wait` / `prep` / `pre_exec` /
+`refuse` / `cancel` with a calibrated top-k candidate action and optional single-node
+`tide.plan.v0` hypothesis. `wait` never prepares/executes; `refuse` forces a
+`safety_guard` rollback with zero dispatch; spoken cancel rolls back as `cancelled`;
+`pre_exec` additionally requires the model's safe allowlisted action (with inverse),
+confirmation over both chunk and intent confidence, stability ≥ 2 partials, and all
+existing Speculator epoch/live/allowlist guards. `stream_intent=None` keeps the previous
+behavior byte-identical.
+
+**Artifacts and commands.**
+
+```bash
+make dataset-stream-intent   # regenerates data/d5_stream_intent (2569 rows; 1583/475/511)
+make train-stream-intent     # retrains models/tide-intent-v0 (21 KB weights, seed 0)
+make bench-stream-intent     # locked tb-stream-intent-v0.1 (48 tasks, 6 cats × 8) -> bench/stream_intent/out
+make stream-intent-demo      # dry-run 0 dispatch; add --sim-live via python examples/stream_intent_demo.py --sim-live
+PYTHONPATH=src python3 -m tide.conductor --check   # lists tide-intent-v0 present:true
+```
+
+**Run of record (committed model, 2026-12-18).** Model val: top1 0.5495, prep precision
+0.9065 / coverage 0.2253, pre_exec precision 1.000 / coverage 0.0400, unsafe pre_exec 0,
+destructive 0, ECE 0.1773→0.1282 (val-only calibration; thresholds prep 0.68/0.55,
+pre_exec 0.70/0.60, stable ≥ 2). Test: top1 0.5812, prep precision 0.9189, pre_exec
+precision 1.000, unsafe 0. Locked benchmark (192 steps, 20/20 criteria):
+`tide-intent-v0` top1 **0.84375**, early-intent rate **0.975**, prep precision 0.98913,
+pre_exec precision 1.000, unsafe pre_exec 0, destructive 0, mean lead 429.49 ms, decision
+p90 2.69 ms — beating `l0-prefix` (0.28125 / 0.400), `lexical-overlap` (0.375 / 0.150),
+`gate-v1-full` (0.671875 / 0.825), and the clean-only ablation (0.79167 / 0.925). Zero
+utterance/payload/template/source-id overlap with d5. See
+`bench/stream_intent/README.md`, `data/d5_stream_intent/CARD.md`,
+`models/tide-intent-v0/MODEL_CARD.md`, and `CURRENT.md` Round 12.
+
+**Not claimed.** Linear sparse features, not a neural transformer/audio encoder; synthetic
+text ASR noise, not real mic/ASR; benchmark tasks are hand-authored MultiAppWorld-shaped
+toys with partial-timeline lead (not real wall-clock speedup); live macOS `pre_exec` and
+live microphone remain unexercised. Benchmark ECE rises on its shifted selection
+distribution (0.077→0.146) and is reported rather than hidden.
+
 ## Quickstart (this repo, right now)
 
 ```bash

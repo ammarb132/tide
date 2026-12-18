@@ -408,3 +408,33 @@ d1_dag val 94.44%, zero-shot tb-parallel 20/20). See [CURRENT.md](../CURRENT.md)
 5. Interrupt → cancel in <100 ms. Recovery from a failed node. Undo.
 6. Fully local, 18 GB Mac, every artifact open.
 7. Someone else reproduces the number in 5 minutes.
+
+---
+
+## Round 12 — streaming partial-intent layer (`tide-intent-v0`, 2026-12-18)
+
+Additive to the V2 full-control milestone; pure stdlib, no protocol break.
+`data/d5_stream_intent/` has 2569 generated prefix/noise rows (train 1583 / val 475 /
+test 511) derived from committed d2/d4 splits with zero split leakage. `models/tide-intent-v0`
+is a 21 KB sparse linear listwise-softmax model calibrated **only on val** (temperature
+1.3496; prep 0.68/0.55; pre_exec 0.70/0.60; stable ≥2), with hard cancel/destructive/ask
+guardrails, allowlist+inverse `safe_for_pre_exec`, and conservative extra gates (no
+pre_exec on multi-sentence, quoted/titled/dictation payload or dangling-conjunction prefixes).
+
+`Speculator.on_partial(..., intent_decision=...)` consumes `wait→prep_gated` (0 dispatch),
+`prep→Tier-1 read-only`, `refuse→rollback safety_guard`, `cancel→rollback cancelled`, and
+`pre_exec` requiring both chunk+intent confidence over `policy.min_conf`, max stability
+over `policy.min_stable_partials`, intent safe flag, and existing live/epoch/allowlist/
+inverse checks. `LiveSession(..., stream_intent=None|'off'|'v0'|path/model)` attaches
+`stream_intent` to partial results; `VoicePipeline` telemetry adds intent tier/first-trigger
+ms/confidence and uses a conservative `min(conf,intent_conf)` endpoint gate; `TideConductor`
+config/CLI/`--check` expose `stream_intent` (`off`/`v0`). Legacy `None` behavior is unchanged.
+
+Run of record: locked `tb-stream-intent-v0.1` (48 tasks, 6 categories × 8, 192 steps, 5 arms)
+reports `tide-intent-v0` top1 0.84375 vs gate-v1 0.671875 / l0 0.28125 / lexical 0.375 /
+clean-only 0.79167, early-intent 0.975, prep precision 0.98913, pre_exec precision 1.0,
+unsafe pre_exec 0, destructive 0, mean lead 429.49 ms, decision p90 2.69 ms, all 20 criteria
+true, zero utterance/payload/template overlap with d5. Model val ECE improves 0.1773→0.1282;
+benchmark ECE rises 0.0772→0.1460 under selection shift (reported, no pass criterion).
+Limits: synthetic text noise, linear model not neural transformer/audio encoder, hand-authored
+MultiAppWorld-shaped benchmark with partial-timeline lead, live mic/macOS `pre_exec` unexercised.

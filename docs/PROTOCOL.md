@@ -760,6 +760,19 @@ in `history()` and as `TideConductor.pending_confirmation`.  No `tide.state.v0`,
 `tide.action.v0`, `tide.plan.v0`, `tide.event.v0`, `tide.delta.v0` or `tide.receipt.v0`
 schema string or required field changed.
 
+## 6.x Round 12 additive fields (streaming partial intent)
+
+- `SpeculationSummary.intent_trigger`: string or omitted when None. `TurnReceipt.speculation`
+  may include it; older consumers ignore unknown keys.
+- `StreamingIntentDecision` JSON (`tide.stream_intent.v0.decision`): `prefix`, `top_k`
+  (`action/op/key/probability/safe_for_pre_exec/score`), `top1_action`, `confidence`,
+  `margin`, `trigger` in `wait|prep|pre_exec|refuse|cancel`, `abstained`, `reason`,
+  `stable_count`, `safe_for_pre_exec`, `plan` (single-node `tide.plan.v0` or null),
+  `latency_ms`. Attached additively to partial results/events as `stream_intent`.
+- `EndpointTelemetry` adds optional `intent_first_trigger_ms`, `intent_trigger_tier`,
+  `intent_confidence` (omitted when absent). No existing action, state, plan, event or
+  receipt field changed; `stream_intent=None` preserves prior behavior byte-for-byte.
+
 ## 7. Versioning
 
 - `tide.state.v0`, `tide.action.v0`, `tide.trace.v0`, `tide.plan.v0`, `tide.event.v0`,

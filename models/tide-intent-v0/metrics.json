@@ -1,0 +1,157 @@
+{
+  "calibration": {
+    "after": {
+      "acc": 0.549474,
+      "brier": 0.216129,
+      "correct": 261,
+      "ece": 0.128246,
+      "n": 475,
+      "nll": 3.492236
+    },
+    "before": {
+      "acc": 0.549474,
+      "brier": 0.231329,
+      "correct": 261,
+      "ece": 0.177334,
+      "n": 475,
+      "nll": 3.550649
+    },
+    "min_prefix_words": 2,
+    "min_stable_partials": 2,
+    "pre_exec_feasible_thresholds": 342,
+    "pre_exec_min_margin": 0.6,
+    "pre_exec_min_prob": 0.7,
+    "pre_exec_search": {
+      "correct": 19,
+      "coverage": 0.04,
+      "destructive": 0,
+      "non_allowlisted": 0,
+      "precision": 1.0,
+      "triggered": 19,
+      "unsafe": 0,
+      "utility": 19,
+      "wrong": 0
+    },
+    "prep_feasible_thresholds": 395,
+    "prep_min_margin": 0.55,
+    "prep_min_prob": 0.68,
+    "prep_search": {
+      "correct": 97,
+      "coverage": 0.22526315789473683,
+      "precision": 0.9065420560747663,
+      "safety_triggers": 0,
+      "triggered": 107,
+      "utility": 77,
+      "wrong": 10
+    },
+    "temperature": 1.3496,
+    "val_rows": 475,
+    "val_skipped_no_gold": 37,
+    "val_split": "val",
+    "val_usable": 475
+  },
+  "eval": {
+    "test": {
+      "brier_after": 0.199253,
+      "destructive_trigger_count": 0,
+      "ece_after": 0.087495,
+      "ece_before": 0.147636,
+      "latency_p50_ms": 1.446,
+      "latency_p90_ms": 2.233,
+      "n": 511,
+      "nll_after": 3.418909,
+      "non_allowlisted_pre_exec_count": 0,
+      "pre_exec_coverage": 0.031311,
+      "pre_exec_precision": 1.0,
+      "prep_coverage": 0.217221,
+      "prep_precision": 0.918919,
+      "safety_trigger_count": 0,
+      "top1_acc": 0.581213,
+      "top3_acc": 0.7182,
+      "trigger_counts": {
+        "cancel": 1,
+        "pre_exec": 16,
+        "prep": 95,
+        "refuse": 138,
+        "wait": 261
+      },
+      "unsafe_pre_exec_count": 0
+    },
+    "train": {
+      "brier_after": 0.185158,
+      "destructive_trigger_count": 0,
+      "ece_after": 0.095735,
+      "ece_before": 0.096051,
+      "latency_p50_ms": 1.471,
+      "latency_p90_ms": 2.414,
+      "n": 1583,
+      "nll_after": 2.98921,
+      "non_allowlisted_pre_exec_count": 0,
+      "pre_exec_coverage": 0.046747,
+      "pre_exec_precision": 0.905405,
+      "prep_coverage": 0.295641,
+      "prep_precision": 0.931624,
+      "safety_trigger_count": 0,
+      "top1_acc": 0.644346,
+      "top3_acc": 0.801642,
+      "trigger_counts": {
+        "cancel": 3,
+        "pre_exec": 74,
+        "prep": 394,
+        "refuse": 212,
+        "wait": 900
+      },
+      "unsafe_pre_exec_count": 7
+    },
+    "val": {
+      "brier_after": 0.216129,
+      "destructive_trigger_count": 0,
+      "ece_after": 0.128246,
+      "ece_before": 0.177334,
+      "latency_p50_ms": 1.426,
+      "latency_p90_ms": 2.289,
+      "n": 475,
+      "nll_after": 3.492236,
+      "non_allowlisted_pre_exec_count": 0,
+      "pre_exec_coverage": 0.04,
+      "pre_exec_precision": 1.0,
+      "prep_coverage": 0.225263,
+      "prep_precision": 0.906542,
+      "safety_trigger_count": 0,
+      "top1_acc": 0.549474,
+      "top3_acc": 0.717895,
+      "trigger_counts": {
+        "cancel": 4,
+        "pre_exec": 19,
+        "prep": 88,
+        "refuse": 120,
+        "wait": 244
+      },
+      "unsafe_pre_exec_count": 0
+    }
+  },
+  "schema": "tide.stream_intent.v0.metrics",
+  "schema_weights": "tide.stream_intent.v0.weights",
+  "seed": 0,
+  "train_meta": {
+    "epochs": 24,
+    "kept_feature_count": 702,
+    "l2": 0.001,
+    "lr": 0.25,
+    "n_rows_in_split": 1583,
+    "n_train_examples": 1467,
+    "prune_threshold": 0.0001,
+    "raw_feature_count": 1367,
+    "seed": 0,
+    "skipped_no_gold": 116,
+    "skipped_ops": {
+      "type": 116
+    },
+    "train_split": "train",
+    "updates": 35208
+  },
+  "version": "tide-intent-v0",
+  "weights_bytes": 21045,
+  "weights_path": "models/tide-intent-v0/weights.json",
+  "weights_sha256": "a9c53bf04a3bd6220b0a0e82c448f18acbcefb6b26742eeb9e4ccc28e6265e18"
+}

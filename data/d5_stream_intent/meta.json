@@ -1,0 +1,127 @@
+{
+  "ambiguous_prefix_rows": 18,
+  "by_gold_op": {
+    "ask": 345,
+    "click": 485,
+    "done": 182,
+    "focus_window": 69,
+    "open_app": 396,
+    "press": 142,
+    "scroll": 116,
+    "set_window": 343,
+    "type": 388,
+    "undo": 103
+  },
+  "by_noise_tag": {
+    "drop_article": 80,
+    "filler": 243,
+    "homophone": 47,
+    "lower_punct": 142,
+    "midword": 51,
+    "stutter": 152
+  },
+  "by_prefix_ratio": {
+    "0.25": 470,
+    "0.5": 688,
+    "0.75": 633,
+    "1.0": 778
+  },
+  "by_source_dataset": {
+    "d2_gate": 1527,
+    "d4_planner": 955,
+    "synthetic_safety": 87
+  },
+  "by_split": {
+    "test": 511,
+    "train": 1583,
+    "val": 475
+  },
+  "cancel_rows": 6,
+  "examples_bytes": 2418712,
+  "examples_sha256": "933d652b02cb3d7dfc49fa58abbed918d40e2ab2d15d8531ac0ea9f76ab28078",
+  "excluded_leakage": [
+    {
+      "reason": "utterance also present in earlier split train",
+      "source_dataset": "d2_gate",
+      "source_id": "d2g.test_paraphrase.multi_search_submit.025",
+      "split": "test",
+      "utterance": "go ahead and submit it"
+    }
+  ],
+  "generator": "tide-generate-stream-intent-v0.1",
+  "gold_safe_for_pre_exec_rows": 910,
+  "leakage_check": {
+    "all_zero": true,
+    "source_id_overlap": 0,
+    "utterance_loose_overlap": 0,
+    "utterance_overlap": 0
+  },
+  "midword_share": 0.11,
+  "noise_ratios": [
+    0.5,
+    0.75,
+    1.0
+  ],
+  "noise_rows": 443,
+  "noise_share": 0.27,
+  "ratios": [
+    0.25,
+    0.5,
+    0.75,
+    1.0
+  ],
+  "rows": 2569,
+  "safety_rows": 345,
+  "schema": "tide.dataset.stream_intent.v0.1",
+  "seed": 0,
+  "sources": {
+    "d2_gate": {
+      "by_split": {
+        "test": 76,
+        "test:excluded": 1,
+        "test:no_candidate": 4,
+        "train": 218,
+        "train:no_candidate": 8,
+        "val": 72,
+        "val:no_candidate": 4
+      },
+      "emitted_rows": 1527,
+      "emitted_source_rows": 366,
+      "input_rows": 383,
+      "target_outside_candidates": 16
+    },
+    "d4_planner": {
+      "by_split": {
+        "test": 28,
+        "test:no_candidate": 12,
+        "train": 138,
+        "train:no_candidate": 85,
+        "val": 27,
+        "val:no_candidate": 13
+      },
+      "emitted_rows": 955,
+      "emitted_source_rows": 193,
+      "input_rows": 303,
+      "target_outside_candidates": 110
+    },
+    "synthetic_safety": {
+      "by_split": {
+        "test": 28,
+        "train": 31,
+        "val": 28
+      },
+      "emitted_rows": 87
+    }
+  },
+  "split": {
+    "test": {
+      "rows": 511
+    },
+    "train": {
+      "rows": 1583
+    },
+    "val": {
+      "rows": 475
+    }
+  }
+}
