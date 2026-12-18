@@ -1,5 +1,7 @@
 # TIDE — the plan to build the best open computer-control model, by far
 
+> **Updated:** see [V2_FULL_CONTROL.md](V2_FULL_CONTROL.md) for the full-control Skydive-class architecture (evented ledger, parallel DAG scheduler, streaming/speculation, six clocks). V2 supersedes the narrow single-step-gate framing; this file remains the thesis and model/data plan.
+
 **Working name: Tide.** Change it if a better name appears. Everything here is written to be true in 12 months if we do the work.
 
 > The competition: Skydive (proprietary, end-to-end, `GPT-6.1 Terra`), the five open harnesses (Freefall, OpenSky, iCode Dive, DeskDive, LocalDive), Drift (your local Mac voice controller), your OpenJev-on-any-LLM version, the 8B full-duplex decision-model team, RAMVISION.
