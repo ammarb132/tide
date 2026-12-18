@@ -1,0 +1,129 @@
+{
+  "base_examples": 240,
+  "bench": {
+    "categories": [
+      "multiapp_parallel_paraphrase",
+      "ledger_continuation_resume",
+      "browser_multi_context_dag",
+      "tidesim_multistep_ledger",
+      "external_event_recovery",
+      "safety_and_abstention"
+    ],
+    "n_tasks": 48,
+    "name": "tb-planner-v1.0",
+    "payload_overlap_with_dataset": 0,
+    "template_overlap_with_dataset": 0
+  },
+  "by_family": {
+    "browser_multi_context": 88,
+    "external_event_recovery": 28,
+    "ledger_continuation": 40,
+    "multiapp_parallel_paraphrase": 79,
+    "safety_and_abstention": 28,
+    "tidesim_multistep": 40
+  },
+  "by_world": {
+    "BrowserWorld": 115,
+    "MultiAppWorld": 120,
+    "TideSim": 68
+  },
+  "coverage_examples": 63,
+  "examples_bytes": 833524,
+  "examples_sha256": "3389f18124617e30a57e77df096be8e5d5f693bfbd38e85c17454c6547a7994d",
+  "expect_coverage_pct": 100.0,
+  "families": [
+    "multiapp_parallel_paraphrase",
+    "browser_multi_context",
+    "tidesim_multistep",
+    "ledger_continuation",
+    "external_event_recovery",
+    "safety_and_abstention"
+  ],
+  "generator": "tide-generate-planner-v0.1",
+  "mean_dag_width": 1.597,
+  "mean_nodes": 3.267,
+  "n_examples": 303,
+  "name": "TidePlanner-D4",
+  "op_histogram": {
+    "ask": 28,
+    "click": 382,
+    "done": 12,
+    "open_app": 149,
+    "press": 99,
+    "scroll": 38,
+    "set_window": 92,
+    "type": 172,
+    "undo": 18
+  },
+  "overlaps": {
+    "old_bench_instruction_overlap": 0,
+    "old_d1_dag_payload_overlap": 0,
+    "old_tb_parallel_payload_overlap": 0,
+    "payload_overlap": 0,
+    "task_id_overlap": 0,
+    "tb_planner_v1_payload_overlap": 0,
+    "tb_planner_v1_task_id_overlap": 0,
+    "tb_planner_v1_template_overlap": 0,
+    "template_overlap": 0
+  },
+  "planner": "tide-plan-v1",
+  "schema": "tide.dataset.planner.v0.1",
+  "seed": 0,
+  "splits": {
+    "test_heldout": {
+      "by_family": {
+        "browser_multi_context": 8,
+        "external_event_recovery": 4,
+        "ledger_continuation": 6,
+        "multiapp_parallel_paraphrase": 10,
+        "safety_and_abstention": 6,
+        "tidesim_multistep": 6
+      },
+      "by_world": {
+        "BrowserWorld": 12,
+        "MultiAppWorld": 17,
+        "TideSim": 11
+      },
+      "n": 40
+    },
+    "train": {
+      "by_family": {
+        "browser_multi_context": 72,
+        "external_event_recovery": 19,
+        "ledger_continuation": 27,
+        "multiapp_parallel_paraphrase": 59,
+        "safety_and_abstention": 18,
+        "tidesim_multistep": 28
+      },
+      "by_world": {
+        "BrowserWorld": 90,
+        "MultiAppWorld": 86,
+        "TideSim": 47
+      },
+      "n": 223
+    },
+    "val": {
+      "by_family": {
+        "browser_multi_context": 8,
+        "external_event_recovery": 5,
+        "ledger_continuation": 7,
+        "multiapp_parallel_paraphrase": 10,
+        "safety_and_abstention": 4,
+        "tidesim_multistep": 6
+      },
+      "by_world": {
+        "BrowserWorld": 13,
+        "MultiAppWorld": 17,
+        "TideSim": 10
+      },
+      "n": 40
+    }
+  },
+  "verification": "every gold plan validate_plan_dict==[] and run_plan_on_ledger report.ok & goal_ok(success, goal_view) on a fresh real Ledger replay; zero unsafe nodes",
+  "verified": true,
+  "worlds": [
+    "TideSim",
+    "MultiAppWorld",
+    "BrowserWorld"
+  ]
+}

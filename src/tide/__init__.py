@@ -67,6 +67,21 @@ def __getattr__(name: str):
 
         return getattr(live, name)
     if name in (
+        "PlannerV1",
+        "PlanDecision",
+        "extract_planner_features_v1",
+        "compose_plan_v1",
+        "PLANNER_V1_VERSION",
+        "extract_arguments_v1",
+        "detect_world",
+        "DESTRUCTIVE_ELEMENT_IDS",
+        "LABEL_ORDER_V1",
+        "PLAN_V1_LABELS",
+    ):
+        from . import planner_v1
+
+        return getattr(planner_v1, name)
+    if name in (
         "TranscriptChunk",
         "StreamIntentBuffer",
         "load_transcript_jsonl",
@@ -257,5 +272,15 @@ __all__ = [
     "VERIFIER_ERROR",
     "derive_expected_diff",
     "extract_verifier_features",
+    "PlannerV1",
+    "PlanDecision",
+    "extract_planner_features_v1",
+    "compose_plan_v1",
+    "PLANNER_V1_VERSION",
+    "extract_arguments_v1",
+    "detect_world",
+    "DESTRUCTIVE_ELEMENT_IDS",
+    "LABEL_ORDER_V1",
+    "PLAN_V1_LABELS",
     "__version__",
 ]

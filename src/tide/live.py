@@ -422,14 +422,24 @@ def plan_request(utterance: str, state: dict, *, rev: int | None=None, planner=N
             return (_ask_plan('I am not confident enough to act on that. What should I do?', rev=rev, notes='gate_v1 abstention'), 'refusal')
     try:
         pl = planner if planner is not None else _default_planner()
-        plan = pl.plan(text, state_for_planner(state))
-        if rev is not None and isinstance(plan, dict):
+        if bool(getattr(pl, 'supports_ledger_ctx', False)):
+            # additive round-10 path: pass the raw tide.state.v0 snapshot and the
+            # captured LedgerContext (delta/key_revs/events/transitions) to the
+            # ledger-grounded planner; its planner_source names the model.
+            plan = pl.plan(text, state, ledger_ctx=ledger_ctx)
+        else:
+            plan = pl.plan(text, state_for_planner(state))
+        source = 'planner'
+        if isinstance(plan, dict):
             plan = dict(plan)
-            plan['rev'] = int(rev)
+            if rev is not None:
+                plan['rev'] = int(rev)
+            if plan.get('planner_source'):
+                source = str(plan['planner_source'])
         errs = validate_plan_dict(plan)
         if errs:
             raise ValueError('; '.join(errs))
-        return (plan, 'planner')
+        return (plan, source)
     except Exception as e:
         return (_ask_plan(f'I could not build a valid plan for that request ({type(e).__name__}: {e}). What should I do?', rev=rev, notes='planner refusal'), 'refusal')
 
@@ -902,7 +912,7 @@ class LiveSession:
         return self.ledger.snapshot()
 
     def _plan_hypothesis(self, text: str, state: dict):
-        if self.gate is not None:
+        if self.gate is not None or bool(getattr(self.planner, 'supports_ledger_ctx', False)):
             from .candidates import ledger_context_from_ledger
             return plan_request(text, state, rev=self.ledger.rev, planner=self.planner, gate=self.gate, ledger_ctx=ledger_context_from_ledger(self.ledger))
         return plan_request(text, state, rev=self.ledger.rev, planner=self.planner)
@@ -944,7 +954,7 @@ class LiveSession:
         return (results, cancelled)
 
     def _spec_plan_fn(self, text: str, state: dict):
-        if self.gate is not None:
+        if self.gate is not None or bool(getattr(self.planner, 'supports_ledger_ctx', False)):
             from .candidates import ledger_context_from_ledger
             return plan_request(text, state, rev=self.ledger.rev, planner=self.planner, gate=self.gate, ledger_ctx=ledger_context_from_ledger(self.ledger))
         return plan_request(text, state, rev=self.ledger.rev, planner=self.planner)
@@ -992,6 +1002,9 @@ class LiveSession:
             source = planner_source or 'override'
         else:
             if self.gate is not None:
+                from .candidates import ledger_context_from_ledger
+                plan, source = plan_request(utterance, state, rev=rev_before, planner=self.planner, gate=self.gate, ledger_ctx=ledger_context_from_ledger(self.ledger))
+            elif bool(getattr(self.planner, 'supports_ledger_ctx', False)):
                 from .candidates import ledger_context_from_ledger
                 plan, source = plan_request(utterance, state, rev=rev_before, planner=self.planner, gate=self.gate, ledger_ctx=ledger_context_from_ledger(self.ledger))
             else:
@@ -1295,6 +1308,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument('--speak', choices=list(SPEAK_MODES), default='off', help='local neural voice output mode (default off: no audio)')
     p.add_argument('--verifier', choices=list(VERIFIER_MODES), default='off', help='additive learned verifier mode (default off; strict only downgrades verified)')
     p.add_argument('--verifier-model', default='models/tide-verifier-v0', help='verifier model directory or weights.json')
+    p.add_argument('--planner', choices=['v0', 'v1'], default='v0', help='planner model family (default v0: tide-plan-v0; v1: ledger-grounded tide-plan-v1)')
+    p.add_argument('--planner-model', default='models/tide-plan-v1', help='planner v1 model directory or weights.json')
     return p
 
 def _load_live_verifier(args):
@@ -1308,6 +1323,16 @@ def _load_live_verifier(args):
         path = DEFAULT_WEIGHTS
     return VerifierV0.load(path)
 
+def _load_live_planner(args):
+    if getattr(args, 'planner', 'v0') != 'v1':
+        return None
+    from .planner_v1 import DEFAULT_WEIGHTS, PlannerV1
+    raw = getattr(args, 'planner_model', 'models/tide-plan-v1')
+    path = Path(raw)
+    if not path.exists() and raw == 'models/tide-plan-v1' and DEFAULT_WEIGHTS.exists():
+        path = DEFAULT_WEIGHTS
+    return PlannerV1.load(path)
+
 def _sim_session(args) -> LiveSession:
     from .world import MultiAppWorld
     world = MultiAppWorld({})
@@ -1316,7 +1341,7 @@ def _sim_session(args) -> LiveSession:
     ledger.ingest_snapshot(snap, source='sim', what='baseline', cause='external')
     engine = DriftEngine(live=False, state_fn=ledger.snapshot)
     verifier_mode = getattr(args, 'verifier', 'off')
-    return LiveSession(ledger=ledger, engine=engine, live=False, allow_destructive=args.allow_destructive, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'), speak=getattr(args, 'speak', 'off'), verifier=_load_live_verifier(args), verifier_mode=verifier_mode)
+    return LiveSession(ledger=ledger, engine=engine, planner=_load_live_planner(args), live=False, allow_destructive=args.allow_destructive, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'), speak=getattr(args, 'speak', 'off'), verifier=_load_live_verifier(args), verifier_mode=verifier_mode)
 
 def _mac_session(args) -> LiveSession:
     from .mac import app_snapshot
@@ -1329,7 +1354,7 @@ def _mac_session(args) -> LiveSession:
     state_fn = observer._take_snapshot
     engine = DriftEngine(live=bool(args.live), source=args.source, state_fn=state_fn, settle_ms=250.0)
     verifier_mode = getattr(args, 'verifier', 'off')
-    session = LiveSession(ledger=ledger, engine=engine, observer=observer, live=bool(args.live), allow_destructive=args.allow_destructive, state_fn=state_fn, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'), speak=getattr(args, 'speak', 'off'), verifier=_load_live_verifier(args), verifier_mode=verifier_mode)
+    session = LiveSession(ledger=ledger, engine=engine, observer=observer, planner=_load_live_planner(args), live=bool(args.live), allow_destructive=args.allow_destructive, state_fn=state_fn, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'), speak=getattr(args, 'speak', 'off'), verifier=_load_live_verifier(args), verifier_mode=verifier_mode)
     if args.observe:
         session.start_observer()
     return session

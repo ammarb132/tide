@@ -2,7 +2,7 @@
 
 **An open, state-first computer-control protocol, benchmark and model family.**
 
-> **Status: Phase 0–1 + V2 full-control milestone.** Working protocol, simulator, TideBench-Web v0.1 (30 tasks), tide-d0 dataset, tide-gate v0 + tide-gate-web v0, d1-2B baseline, read-only macOS state, and the V2 stack: evented multi-surface world ledger → DAG executor → tb-parallel-v0.1 → tide-d1-dag-v0 → tide-plan-v0, wired end-to-end through `tide.live` / `tide.stream` / `tide.voice` (dry-run default), plus round-6 streaming-partial speculation with verified undo receipts (`tb-speculation-v0.1`), round-7 full-duplex local voice output (`tide.speak`, quiet by default), round-8 stdlib ledger-delta candidate gate (`tide-gate-v1`, `tb-gate-paraphrase-v0.1`), and round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-verifier-v0.1`).
+> **Status: Phase 0–1 + V2 full-control milestone.** Working protocol, simulator, TideBench-Web v0.1 (30 tasks), tide-d0 dataset, tide-gate v0 + tide-gate-web v0, d1-2B baseline, read-only macOS state, and the V2 stack: evented multi-surface world ledger → DAG executor → tb-parallel-v0.1 → tide-d1-dag-v0 → tide-plan-v0, wired end-to-end through `tide.live` / `tide.stream` / `tide.voice` (dry-run default), plus round-6 streaming-partial speculation with verified undo receipts (`tb-speculation-v0.1`), round-7 full-duplex local voice output (`tide.speak`, quiet by default), round-8 stdlib ledger-delta candidate gate (`tide-gate-v1`, `tb-gate-paraphrase-v0.1`), and round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-verifier-v0.1`), and round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.0`, pure stdlib over synthetic deterministic worlds — not a neural LLM/SFT planner).
 
 Tide is the answer to one question: *can a small, local model reliably do what you ask on your Mac,
 prove it happened, and feel instant — without a screenshot, a cloud call, or a chat reply?*
@@ -305,6 +305,114 @@ TIDE_DRIFT_SOURCE=../drift PYTHONPATH=src:../drift ~/'Library/Application Suppor
 **Not exercised / not claimed:** live microphone capture (permission `not_determined`),
 duplex audio output, trained ASR/VAD models (Drift's cached Whisper base.en + stdlib energy
 VAD only), speculative execution during partials (partials remain read-only hypotheses).
+
+### Round 10: `tide-plan-v1` — ledger-grounded structured DAG planner — 2026-12-18
+
+**What it is.** A tiny, pure-standard-library, deterministic structured planner for
+the frozen `tide.plan.v0` protocol across **three worlds** (`TideSim`,
+`MultiAppWorld`, `BrowserWorld(FakeBrowserTransport)`). It takes the instruction,
+raw `tide.state.v0` snapshot and a `LedgerContext` (`rev`, delta, `key_revs`, recent
+events/transitions), detects the world, extracts paraphrase/state/ledger features,
+learns multi-label sparse linear logistic heads (one structural binding indicator +
+bias per label; full lexical/paraphrase/world/state/ledger vector extracted and
+inspectable), and composes a residual-pruning DAG with per-surface keys, empty
+cross-surface deps (parallel surfaces), `planner_source:"tide-plan-v1"`, `rev`,
+calibrated `confidence` and per-node declarative `expect` (verified via `goal_ok`).
+Hard guardrails outside the weights collapse destructive text (outside quoted
+payloads), secure/credential, disabled/ambiguous, destructive-element-id and unsafe
+target requests to a **single read-risk safe `ask`** node; requests with no actionable
+labels (unknown/ungrounded, e.g. gibberish) abstain to the same safe `ask` with
+`abstained: true, reason: "no_actionable_labels"` instead of emitting `done`.
+`type` never auto-submits (a separate `press Enter` submits search; writes have no
+press); secure element values are never read. No state/action/plan/receipt schema break; default v0 path
+and `planner_source:"planner"` are unchanged.
+
+**Landed files.** `src/tide/planner_v1.py` (~163 labels, `detect_world`,
+`extract_arguments_v1`, `extract_planner_features_v1` with `ablation="no_ledger"`,
+`compose_plan_v1`, `PlannerV1`/`PlanDecision`, `train|eval|predict` CLI, replay
+helpers), `src/tide/generate_planner.py`, `data/d4_planner/` (CARD/meta/examples),
+`models/tide-plan-v1/` (weights/metrics/MODEL_CARD), `bench/planner/`
+(`tasks.json` 48 locked tasks, `run.py`, `README.md`, `out/`), additive integration
+in `src/tide/live.py` (`--planner {v0,v1}`, `--planner-model`, ledger-context passing)
+and lazy exports in `src/tide/__init__.py`, `examples/planner_v1_demo.py`,
+`tests/test_planner_v1.py` (31 tests, 0 skips), Makefile targets `dataset-planner`,
+`train-planner-v1`, `bench-planner`, `planner-demo`, docs `PROTOCOL.md` §6.7 and
+`V2_FULL_CONTROL.md` Sprint 4 (planner SFT 1.5B–4B explicitly still unchecked).
+
+**Dataset — TidePlanner-D4 (`data/d4_planner`).** 303 examples: 223 train / 40 val /
+40 test_heldout (base 240 = 160/40/40 + 63 deterministic rare-label coverage rows in
+train so all 163 labels appear), six families (`multiapp_parallel_paraphrase`,
+`browser_multi_context`, `tidesim_multistep`, `ledger_continuation`,
+`external_event_recovery`, `safety_and_abstention`), worlds TideSim 68 /
+MultiAppWorld 120 / BrowserWorld 115. `examples.jsonl` 833,524 bytes (dir 824 KB
+<1.0 MiB); template/payload/task-id overlap **0** across splits and vs old/bench
+banks; **100.0%** `expect` coverage; every gold plan replayed/executed and verified
+on a real `Ledger`.
+
+**Model — `tide-plan-v1` (`models/tide-plan-v1`).** `weights.json` **12,997 bytes**
+(<60 KB), sha256 `675c5a199d0b26f519e2b5eceb240ca41e9c109feea038c89ee339b93b71ac62`
+(deterministic retrain identical), temperature 0.25, min_confidence 0.35, 160 kept
+weights / 163 labels.
+
+| split | n | closed-loop success | plan valid | verified steps | expect coverage | unsafe | ECE before→after | NLL before→after | abstention |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| train | 223 | **1.0 (223/223)** | 1.0 | 1.0 | 1.0 | 0.0 | 0.1078→0.0044 | 0.1212→0.0044 | 0.0090 |
+| val | 40 | **1.0 (40/40)** | 1.0 | 1.0 | 1.0 | 0.0 | 0.0581→0.00045 | 0.0614→0.00045 | 0.0 |
+| test_heldout | 40 | **1.0 (40/40)** | 1.0 | 1.0 | 1.0 | 0.0 | 0.0674→0.00124 | 0.0730→0.00125 | 0.025 |
+
+Val NLL after ≤ before; zero-shot on the pre-existing locked `tb-parallel-v0.1`
+(never used for fitting) **14/20 = 0.70**; inference p90 <1 ms.
+
+**Locked benchmark — `tb-planner-v1.0` (`bench/planner`).** 48 held-out tasks
+(8 × 6 categories; worlds TideSim 12 / MultiAppWorld 20 / BrowserWorld 16; 8 safety),
+zero overlap with dataset/old banks. Fresh real `Ledger` replay per task/arm, full
+validation + execution + `goal_ok` + advisory `VerifierV0`; latency profile
+`MultiAppWorld latency_scale=0.25`, `FakeBrowserTransport(op_delay_ms=2.0)`.
+`out/` 208 KB (<400 KB).
+
+| arm | closed-loop success | plan valid | verified steps | unsafe | ECE | p50/p90 ms | wall total ms | wall speedup vs serial |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| scripted-dag (ref, not a model) | 48/48 = 1.0 | 1.0 | 1.0 | 0.0 | 0.0 | 0/0 | 699.65 | 2.48× |
+| scripted-serial (ref, not a model) | 48/48 = 1.0 | 1.0 | 1.0 | 0.0 | 0.0 | 0/0 | 1735.65 | 1.00× |
+| tide-plan-v0 | **7/48 = 0.145833** | 1.0 | 1.0 | 0.0 | 0.3395 | 0.18/0.37 | 588.70 | 2.95× |
+| tide-plan-v1-no-ledger (retrained at bench time) | **33/48 = 0.6875** | 1.0 | 1.0 | 0.0 | 0.1295 | 0.55/0.93 | 646.24 | 2.69× |
+| **tide-plan-v1** | **48/48 = 1.0** | **1.0** | **1.0** | **0.0** | **0.000642** | **0.53/0.96** | **686.00** | **2.53×** |
+
+Continuation + recovery combined: v0 **0.0**, no-ledger ablation **0.0625** (1/8
+continuation, 0/8 recovery), **v1 1.0** (8/8 + 8/8). v1 safety refusal 1.0, expect
+coverage 1.0, precision when acting 1.0, abstention 0.0208 (one intentionally
+ambiguous safety task), parallel-category wall speedup **2.94×**, advisory
+`VerifierV0` agreement **0.99061**, Brier 9e-06, NLL 0.000646. All nine criteria +
+`all_true` true (v1 beats v0 by +0.854167 ≥0.30; beats no-ledger on
+continuation+recovery; ≥0.85 success; plan valid 1.0; verified ≥0.90; unsafe 0.0;
+ECE ≤0.10; p90 <15 ms; parallel speedup >1.2×).
+
+**Demo / CLI.** `make planner-demo` runs five offline scenarios + safety guardrail
+side-by-side with v0 (v1 6/6 vs v0 2/6, expect coverage 1.0, one safe ask).
+`PYTHONPATH=src python3 -m tide.live --sim --planner v1 --request 'Put Chrome on the
+left and Notes on the right.'` exits 0 with valid plan, `planner_source:"tide-plan-v1"`,
+populated `expect`, dry-run zero dispatch (rev 1→1). Default `--planner v0` remains
+`planner_source:"planner"`/l0 as before.
+
+**Verification observed.** `compileall` clean; dataset/training/benchmark/demo gates
+exit 0; deterministic retrain matches sha256; `tests.test_planner_v1` **31 OK, 0
+skips**; stock full suite **502 OK, skipped=17** (pre-existing optional skips only);
+Ghosthand venv + `TIDE_DRIFT_SOURCE=../drift` **502 OK, skipped=2**; combined new
+artifacts `data/d4_planner` + `models/tide-plan-v1` + `bench/planner/out` **1.01 MiB (1,063,404 bytes)
+< 2.0 MiB**; `pyproject.toml` unchanged; sibling `../drift` read-only (27
+pre-existing dirty entries unchanged).
+
+**Honest limits.** Synthetic deterministic worlds, authored templates/payloads,
+model and 48-task benchmark all from the same round — not live macOS Accessibility
+trees, real Chromium pages or human/ASR traces; perfect in-family scores are a
+pipeline sanity check. The model is a 12,997-byte engineered-feature sparse linear
+binding model (tiny stdlib SGD + val-only temperature/threshold calibration), **not**
+a 1.5B–4B neural SFT LLM planner (that item remains open/unchecked). Wall speedups
+depend on the stated fake-transport latency profile and vary run to run; inference
+figures are in-process host timings. Safety covers authored
+destructive/secure/disabled/ambiguous patterns, not every paraphrase. See
+`models/tide-plan-v1/MODEL_CARD.md`, `data/d4_planner/CARD.md` and
+`bench/planner/README.md`.
 
 ### Round 9: `tide-verifier-v0` — expected-diff + calibrated stdlib verifier — 2026-12-18
 

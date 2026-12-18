@@ -1,4 +1,4 @@
-.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo
+.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo
 
 PYTHON ?= python3
 
@@ -64,3 +64,15 @@ bench-verifier:
 
 verifier-demo:
 	PYTHONPATH=src $(PYTHON) examples/verifier_v0_demo.py
+
+dataset-planner:
+	PYTHONPATH=src $(PYTHON) -m tide.generate_planner data/d4_planner 0
+
+train-planner-v1:
+	PYTHONPATH=src $(PYTHON) -m tide.planner_v1 train --data data/d4_planner/examples.jsonl --out models/tide-plan-v1 --seed 0
+
+bench-planner:
+	PYTHONPATH=src:. $(PYTHON) -m bench.planner.run --out bench/planner/out
+
+planner-demo:
+	PYTHONPATH=src $(PYTHON) examples/planner_v1_demo.py

@@ -478,6 +478,72 @@ hard-guardrails `dry_run=True` to `verdict="abstain"`,
 `deterministic_expect=False` to `verdict="failed"`,
 `reason="deterministic_expect_failed"`, never `"verified"`.
 
+### 6.7 Additive round-10 `tide-plan-v1` planner (no schema break)
+
+Round 10 adds an **opt-in** ledger-grounded structured planner to the L2 planner
+slot. No state/action/event/delta/plan/receipt schema changes: a `tide-plan-v1`
+plan is a normal `tide.plan.v0` DAG that uses only already-frozen additive plan
+fields — `planner_source: "tide-plan-v1"`, `rev` (the ledger revision the plan
+was built against), calibrated `confidence` in `[0,1]`, node `key`/`risk`/`deps`
+and per-node declarative `expect` predicates (evaluated by the executor through
+`goal_ok` against the live `goal_view`, never destructive). The **default**
+`plan_request(..., planner=None)` / `LiveSession(planner=None)` path keeps the
+committed `tide-plan-v0` behaviour and the receipt `planner_source: "planner"`
+(or `"l0"` when the L0 parser matches).
+
+**Model input (in-process, not serialized).** `PlannerV1.plan(instruction,
+state, ledger_ctx=None)` / `.decide(...)` accept the raw `tide.state.v0`
+snapshot and an optional `LedgerContext` (`rev`, `delta`, `key_revs`,
+`recent_events`, `recent_transitions`, from `ledger_context_from_ledger`);
+`LiveSession` / `plan_request` pass it automatically when the planner exposes
+`supports_ledger_ctx=True` (checked with `getattr`, so older/custom planners are
+called with the legacy `(text, state_for_planner(state))` signature unchanged).
+`PlanDecision` (`to_dict()`) is `{plan, planner: "tide-plan-v1", confidence,
+raw_confidence, abstained, reason, world, active_labels, latency_ms}` — an
+in-process model record, not a protocol message. Confidence is a calibrated
+linear-logit score (val-only temperature + abstention threshold), not an LLM
+token probability.
+
+**Worlds.** `detect_world(state, goal_view=None)` structurally distinguishes
+the three deterministic worlds (`TideSim`, `MultiAppWorld`, `BrowserWorld`)
+from their snapshots / goal views; the predicted world label is detected, never
+guessed from wording.
+
+**Additive live/CLI surface.** `python -m tide.live` gains `--planner {v0,v1}`
+(default `v0`) and `--planner-model` (default `models/tide-plan-v1`); when v1
+is selected the receipt/plan `planner_source` is `"tide-plan-v1"` and the plan
+carries `rev` and per-node `expect`. `TurnReceipt.planner_source` thus gains
+the additive value `"tide-plan-v1"`; all other receipt fields are unchanged.
+`python -m tide.planner_v1 {train,eval,predict}` and `examples/planner_v1_demo.py`
+are offline/CLI helpers; `tide.__init__` lazily exports `PlannerV1`,
+`PlanDecision`, `extract_planner_features_v1`, `compose_plan_v1`,
+`PLANNER_V1_VERSION` (plus `extract_arguments_v1`, `detect_world`).
+
+**Safety invariants (hard guardrails outside the learned weights).**
+Destructive text intent (outside quoted payloads), secure/password/credential
+targets, disabled controls, destructive element ids (`notes.trash`,
+`mail.send`, `browser.upgrade`, …), unknown/ambiguous or ungrounded requests
+emit a single read-risk safe `ask` node (`id: "safety.ask"`,
+`key: "window_manager"`, `action: {"op": "ask", …}`, `expect: {"eq": ["asked",
+true]}`) — never a type/click into `secure:true`/`enabled:false` elements and
+never raw coordinates. `type` never auto-submits: search submits with an
+explicit separate `press Enter` node; note/calendar/mail/feedback writes have
+no press node at all. `extract_arguments_v1` / features never read or emit
+`secure:true` element values. Post-composition target checks and
+`count_unsafe_nodes` enforce the same wall independently of predicted labels.
+
+**Ablation.** `ablation="no_ledger"` strips every ledger-context feature and
+ledger-gated binding (the full feature extraction still runs); it is used only
+by the locked benchmark's retrained-at-benchmark-time ablation arm.
+
+**Documentation pointers.** Model card `models/tide-plan-v1/MODEL_CARD.md`
+(honest limits: tiny stdlib sparse linear model over synthetic deterministic
+worlds, not a 1.5B–4B neural SFT LLM); dataset `data/d4_planner/CARD.md`;
+locked benchmark `bench/planner/README.md` (`tb-planner-v1.0`, 48 tasks).
+Round-9 verifier hooks remain opt-in/advisory and are unchanged; the benchmark
+scores every executed node with `VerifierV0` in `verifier_mode="advisory"`
+only.
+
 ### 6.2 Additive `voice` field on `tide.receipt.v0` (round 4)
 
 `TurnReceipt.voice` (`dict | None`) is present **only** when a `tide.voice.VoicePipeline`
