@@ -20,6 +20,7 @@
 - `src/tide/mac.py` — **read-only** macOS AX snapshot → `tide.state.v0`. Verified live: Calculator 28 elements; Electron DSH 4 elements (Chromium AX hole). Never sends input.
 - **First learned model `tide-gate-v0`** (numpy softmax over instruction+state tokens): val 21/22 = 95.45%; instruction-only ablation 10/22 = 45.45%; closed-loop val 14/14. Card: models/tide-gate-v0/MODEL_CARD.md.
 - **`tide-gate-web-v0`** (candidate scorer on 30 TideBench-Web Chromium tasks): LOO 27/45 = 60.0% step acc, 16/30 tasks fully correct; coverage 45/45; baselines 28.9%/15.6%. Card: models/tide-gate-web-v0/MODEL_CARD.md.
+- **Prompt-only baseline**: Liquid d1-2B MLX 4-bit choice API over the same 45 steps/candidates → 26/45 = 57.8%, 14/30 tasks. (`bench/web/baseline_d1.py`, `bench/web/out/d1-baseline.json`). Gate 60% ≈ d1 57.8% — tiny data.
 - Tests: **52** — all pass with numpy in the Ghosthand venv; plain python3: 46 pass + 6 numpy skips under the Ghosthand venv (with PyObjC); plain python3 runs 39 + 1 skip (`PYTHONPATH=src python3 -m unittest discover -s tests`).
 
 ## Open issues / next (in order)

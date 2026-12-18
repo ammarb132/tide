@@ -110,6 +110,12 @@ TideBench-Web tasks (45 steps): **27/45 steps = 60.0%**, **16/30 tasks fully cor
 max-word-overlap baseline 28.9%, first-candidate 15.6%. Candidate coverage 45/45.
 Again: tiny template suite, not a real-world claim. See `models/tide-gate-web-v0/MODEL_CARD.md`.
 
+**Prompt-only baseline (same 45 steps, same candidate labels):** Liquid d1-2B MLX 4-bit via the
+Drift local choice API, no tools -> **26/45 = 57.8%**, 14/30 tasks fully correct
+(`bench/web/out/d1-baseline.json`, `bench/web/baseline_d1.py`). The learned gate's LOO 60.0%
+is only ~1 step ahead of this 2B zero-shot baseline. Next: stronger prompt, smaller candidates,
+gate v1 features. See the d1 rows in the model card.
+
 ### Read-only macOS state (P2 seed)
 
 `tide.mac` turns the frontmost app's accessibility tree into a `tide.state.v0` dict.

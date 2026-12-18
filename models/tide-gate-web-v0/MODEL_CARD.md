@@ -23,6 +23,7 @@ from the state, and a logistic scorer ranks it.
 | tasks fully correct | **16 / 30** |
 | baseline: max word-overlap candidate | 13 / 45 = 28.9% |
 | baseline: first candidate | 7 / 45 = 15.6% |
+| prompt-only: Liquid d1-2B MLX 4-bit (choice API, same candidates) | 26 / 45 = 57.8% (14/30 tasks) |
 
 The LOO number is the honest estimate: every test task was unseen during that fit.
 The published `weights.npz` is then retrained on all 45 examples for use.
@@ -50,7 +51,7 @@ PYTHONPATH=src ~/'Library/Application Support/Ghosthand/.venv/bin/python' -m tid
 - **Candidate recall is the ceiling.** We measured 45/45 *here* because the candidate generator was
   hand-built around these instructions (e.g. text extraction regex). On unseen requests it can
   miss the gold action — every gate number must be read with `coverage` beside it.
-- **No prompt model baseline yet.** We only know it beats two cheap no-learning baselines.
+- The d1-2B prompt-only baseline (57.8%) is essentially tied with this gate's LOO (60.0%) — a strong reminder that 45 steps is tiny and the gate is v0. See `bench/web/out/d1-baseline.json`.
 - **Not the same suite as D0's `tide-gate-v0`** — 60% here and 95.45% there are not comparable.
 - The 30 scripted traces are demo plans; the model sees the recorded pre-action state only.
 
