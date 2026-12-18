@@ -178,7 +178,7 @@ class ProfileConfigTests(unittest.TestCase):
 
     def test_invalid_modes_and_fields_rejected(self):
         bad = [
-            {"world": "bogus"}, {"browser_backend": "bogus"}, {"gate": "v2"},
+            {"world": "bogus"}, {"browser_backend": "bogus"}, {"gate": "v3"},
             {"planner": "v2"}, {"verifier": "maybe"}, {"speculate": "full"},
             {"speak": "bogus"}, {"max_parallel": 0}, {"max_parallel": True},
             {"gate_fastpath_min_conf": 1.5}, {"gate_fastpath_min_conf": "x"},

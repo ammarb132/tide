@@ -43,6 +43,7 @@ from .executor import (
     LedgerExecutor,
 )
 from .gate_v1 import GateV1
+from .gate_v2 import GateV2
 from .ledger import Ledger
 from .live import (
     DriftLedgerExecutor,
@@ -99,6 +100,7 @@ __all__ = [
 DEFAULT_PROFILE = "safe-dry-run"
 _MODELS = (
     ("tide-gate-v1", "models/tide-gate-v1/weights.json"),
+    ("tide-gate-v2", "models/tide-gate-v2/weights.json"),
     ("tide-plan-v1", "models/tide-plan-v1/weights.json"),
     ("tide-verifier-v0", "models/tide-verifier-v0/weights.json"),
     ("tide-intent-v0", "models/tide-intent-v0/weights.json"),
@@ -155,6 +157,7 @@ class ConductorConfig:
     l0_enabled: bool = True
     gate_fastpath_min_conf: float = 0.75
     gate_model: str | None = None
+    gate_v2_model: str | None = None
     planner_model: str | None = None
     verifier_model: str | None = None
     stream_intent: str = "off"
@@ -180,8 +183,8 @@ class ConductorConfig:
             raise ValueError("world must be one of sim, multiapp, browser, mac")
         if self.browser_backend not in ("fake", "chromium"):
             raise ValueError("browser_backend must be one of fake, chromium")
-        if self.gate not in ("off", "v1"):
-            raise ValueError("gate must be one of off, v1")
+        if self.gate not in ("off", "v1", "v2"):
+            raise ValueError("gate must be one of off, v1, v2")
         if self.planner not in ("v0", "v1"):
             raise ValueError("planner must be one of v0, v1")
         if self.verifier not in VERIFIER_MODES:
@@ -410,6 +413,9 @@ def _gate_plan(gd: Any, state: dict, rev: int | None) -> tuple[dict | None, list
     action = gd.action if isinstance(getattr(gd, "action", None), dict) else None
     if action is None or action.get("op") in ("ask", "done"):
         return None, ["gate action not executable"]
+    # GateV2 advertises model_version="tide-gate-v2": label its plans gate_v2.
+    gate_src = ("gate_v2" if str(getattr(gd, "model_version", "") or "") == "tide-gate-v2"
+                else "gate_v1")
     app_key = None
     eid = action.get("element_id")
     if isinstance(eid, str) and "." in eid:
@@ -418,15 +424,15 @@ def _gate_plan(gd: Any, state: dict, rev: int | None) -> tuple[dict | None, list
         app_key = str(action.get("app") or "").strip().lower() or None
     else:
         app_key = str(state.get("app") or "").strip().lower() or None
-    node = _node("gate_v1", copy.deepcopy(action), risk="reversible", key=app_key)
+    node = _node(gate_src, copy.deepcopy(action), risk="reversible", key=app_key)
     try:
         plan = _plan_dict(
             [node], rev=rev, confidence=float(gd.confidence),
-            notes="gate_v1 candidate gate",
+            notes=f"{gate_src} candidate gate",
         )
     except Exception as e:
         return None, [f"{type(e).__name__}: {e}"]
-    plan["planner_source"] = "gate_v1"
+    plan["planner_source"] = gate_src
     plan["gate_confidence"] = round(float(gd.confidence), 6)
     plan["gate_margin"] = round(float(gd.margin), 6)
     errs = validate_plan_dict(plan)
@@ -530,7 +536,7 @@ class ConductorCascade:
                     # gate veto/abstain: at most one distinct planner_v1 fallback
                     # when the rejected proposal came from a fast path.
                     pd_ = critic_state.get("pd")
-                    if stage in ("l0", "gate_v1") and pd_ is not None:
+                    if stage in ("l0", "gate_v1", "gate_v2") and pd_ is not None:
                         fb_plan = copy.deepcopy(pd_.plan)
                         if _plan_distinct(fb_plan, plan):
                             fb_dec = self.critic.review(fb_plan, state, ledger_ctx=ctx, utterance=text)
@@ -668,6 +674,8 @@ class ConductorCascade:
         gate_abstained = None if gd is None else bool(getattr(gd, "abstained", True))
         gate_confidence = None if gd is None else float(getattr(gd, "confidence", 0.0) or 0.0)
         gate_margin = None if gd is None else float(getattr(gd, "margin", 0.0) or 0.0)
+        gate_src = ("gate_v2" if str(getattr(gd, "model_version", "") or "") == "tide-gate-v2"
+                    else "gate_v1")
         p_meta = dict(
             l0_matched=False,
             gate_abstained=gate_abstained,
@@ -713,8 +721,8 @@ class ConductorCascade:
         # Rule 3 — single-step paraphrase gate fast path.
         if initial is None and gate_confident and gplan_cand is not None:
             if not lookahead:
-                return finish(gplan_cand, "gate_v1", "gate_v1", "gate_fastpath", **p_meta)
-            initial = (gplan_cand, "gate_v1", "gate_v1", "gate_fastpath")
+                return finish(gplan_cand, gate_src, gate_src, "gate_fastpath", **p_meta)
+            initial = (gplan_cand, gate_src, gate_src, "gate_fastpath")
 
         # Rule 4 — fallback: confident planner, then confident gate, then abstain.
         if initial is None and planner_confident:
@@ -727,8 +735,8 @@ class ConductorCascade:
             initial = (plan, src, stage, "planner_fallback")
         if initial is None and gplan_cand is not None:
             if not lookahead:
-                return finish(gplan_cand, "gate_v1", "gate_v1", "gate_fallback", **p_meta)
-            initial = (gplan_cand, "gate_v1", "gate_v1", "gate_fallback")
+                return finish(gplan_cand, gate_src, gate_src, "gate_fallback", **p_meta)
+            initial = (gplan_cand, gate_src, gate_src, "gate_fallback")
         if initial is None:
             reason = "gate_abstained" if gate_abstained else ("gate_off" if gd is None else "low_confidence")
             if gate_error:
@@ -754,7 +762,7 @@ class ConductorCascade:
                 raw.append((pp, str(pp.get("planner_source")),
                             "planner_v1" if pd.is_v1 else "planner_v0"))
             if gplan_cand is not None:
-                raw.append((copy.deepcopy(gplan_cand), "gate_v1", "gate_v1"))
+                raw.append((copy.deepcopy(gplan_cand), gate_src, gate_src))
             cands: list[dict[str, Any]] = []
             seen: set[str] = set()
             for p, s, stg in raw:
@@ -1382,9 +1390,25 @@ class TideConductor(_LiveSessionBase):
             self.observer.ledger = self.ledger
 
         # ---- models ------------------------------------------------------
+        # Forward-dynamics world model (Round 14; off by default so legacy
+        # behaviour and receipt shapes stay byte-identical).  Loaded before the
+        # gate so a GateV2 can receive the world-model object when available.
+        world_model_obj: Any = None
+        if cfg.world_model != "off":
+            world_model_obj = (
+                world_model if world_model is not None else
+                WorldModelV0.load(_model_path(
+                    cfg.world_model_path, "models/tide-world-v0/weights.json"))
+            )
+        self._world_model_obj = world_model_obj
         if cfg.gate == "v1":
             if gate is None:
                 gate = GateV1.load(_model_path(cfg.gate_model, "models/tide-gate-v1"))
+        elif cfg.gate == "v2":
+            if gate is None:
+                gate = GateV2.load(
+                    _model_path(cfg.gate_v2_model, "models/tide-gate-v2"),
+                    world_model=world_model_obj)
         else:
             gate = None
         if planner is None:
@@ -1426,16 +1450,6 @@ class TideConductor(_LiveSessionBase):
         if cfg.critic != "off":
             critic_obj = CriticV0.load(_model_path(cfg.critic_model, "models/tide-critic-v0"))
         self._critic_obj = critic_obj
-        # Forward-dynamics world model (Round 14; off by default so legacy
-        # behaviour and receipt shapes stay byte-identical).
-        world_model_obj: Any = None
-        if cfg.world_model != "off":
-            world_model_obj = (
-                world_model if world_model is not None else
-                WorldModelV0.load(_model_path(
-                    cfg.world_model_path, "models/tide-world-v0/weights.json"))
-            )
-        self._world_model_obj = world_model_obj
         self.cascade = ConductorCascade(
             gate=gate, planner=planner, l0_enabled=bool(cfg.l0_enabled),
             gate_fastpath_min_conf=float(cfg.gate_fastpath_min_conf),
@@ -2324,8 +2338,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--live", action="store_true", help="explicit opt-in to committed execution (in-process worlds; mac requires Accessibility trust)")
     p.add_argument("--dry-run", action="store_true", help="force dry-run (zero dispatch, zero rev delta)")
     p.add_argument("--allow-destructive", action="store_true", help="allow plan nodes explicitly marked destructive (still requires confirmation)")
-    p.add_argument("--gate", choices=["off", "v1"], default=None)
+    p.add_argument("--gate", choices=["off", "v1", "v2"], default=None)
     p.add_argument("--gate-model", default=None)
+    p.add_argument("--gate-v2-model", default=None,
+                   help="gate-v2 weights.json or model directory")
     p.add_argument("--planner", choices=["v0", "v1"], default=None)
     p.add_argument("--planner-model", default=None)
     p.add_argument("--verifier", choices=["off", "advisory", "strict"], default=None)
@@ -2441,6 +2457,8 @@ def main(argv: list[str] | None = None) -> int:
         overrides["gate"] = args.gate
     if args.gate_model is not None:
         overrides["gate_model"] = args.gate_model
+    if getattr(args, "gate_v2_model", None) is not None:
+        overrides["gate_v2_model"] = args.gate_v2_model
     if args.planner is not None:
         overrides["planner"] = args.planner
     if args.planner_model is not None:

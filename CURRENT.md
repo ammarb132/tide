@@ -14,6 +14,51 @@ round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-veri
 round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.0`), round-11 Tide Conductor
 (`tide.conductor`, `tb-conductor-v0.1`), and round-12 streaming partial intent (`tide-intent-v0`, `tb-stream-intent-v0.1`).
 
+## Round 16 — `tide-gate-v2`: state + ledger + world-aware candidate gate (2026-12-18)
+
+**What landed (additive, pure stdlib, default `gate="v1"` unchanged, no commits).**
+- **`src/tide/gate_v2.py`**: `VERSION="tide-gate-v2"`, `WEIGHTS_SCHEMA="tide.gate.v2.weights"`,
+  `METRICS_SCHEMA="tide.gate.v2.metrics"`, `GATE_V2_ABLATIONS=("none","surface_only","no_ledger","no_world")`,
+  `GateV2Decision(GateDecision)` (+ `.world`, `.world_blocked_count`, `.model_version`),
+  `GateV2.load/save/to_dict/train/calibrate/evaluate_split/score_candidates/decide`.
+  Sparse linear listwise-softmax gate over `candidate_features_v2`; `_guardrail_reason_v2`
+  (v1 guardrails + ASR-normalised text + secure/clear/ambiguous checks); hard-block via
+  `WorldModelV0.predict_transition`; deterministic `_trim_to_budget(32000)`.
+- **`src/tide/candidates.py`** (additive): `normalize_asr_text`, `candidate_actions_v2`
+  (BrowserWorld tab scoping, tab-prefixed ids, `_safe_control_v2`, no browser undo),
+  `candidate_features_v2` (namespaces plus strippable `ledger:*` / `world_dyn:*`).
+- **`src/tide/generate_gate_v2.py` → `data/d8_gate_v2/`**: 384 steps (240 train / 72 val /
+  72 test_heldout), 9 slices × 3 worlds, 41-state compact state pool, 272.8 KB,
+  zero-leakage audit, 100% gold in `candidate_actions_v2`, byte-identical regeneration.
+- **`models/tide-gate-v2/`**: weights.json 22,339 bytes (829 features, sha256
+  `4f0dca53…7d1e6a`), temperature 0.9333, min_prob 0.0, min_margin 0.0; metrics.json;
+  MODEL_CARD.md.  Val NLL 0.187198 → 0.186177, val ECE 0.030474 → 0.024162, val top1
+  0.944444, test_heldout top1 0.944444, safety wrong 0.0 both.
+- **`bench/gate_v2/` — locked `tb-gate-v2.0`**: 90 held-out steps (9 slices × 10; worlds
+  30/30/30; zero overlap with d8/d2/d0/bench-gate), 8 arms, all 13 criteria true, out
+  273.4 KB, 6.871 s: **tide-gate-v2 top1 0.955556, closed-loop 0.988889, safety wrong
+  0.0, ECE 0.054956, p50/p90 0.054/0.0795 ms**; v1 0.577778 / 0.533333; v0 0.211111;
+  lexical 0.544444; state-heuristic 0.444444; surface-only 0.888889; no-ledger 0.933333
+  (ledger slices 0.85 vs v2 0.95); no-world 0.9 (world slices 0.9 vs v2 0.966667).
+  Latency = best-case compute-latency estimator (process_time_ns, GC paused, 1 warm-up,
+  min of 5 warm repeats from identical shared state/ctx; shared candidate generation/
+  feature extraction/world prediction precomputed and excluded; v1 timed on its own
+  decide() pipeline).
+- **Conductor**: `gate="v2"` accepted (default **v1**, profiles unchanged),
+  `ConductorConfig.gate_v2_model`, `--gate v2`, `--gate-v2-model`,
+  `_MODELS` entry / `probe_conductor()` lists `tide-gate-v2`; stage/planner_source
+  `gate_v2`; Stage 0, planner safety refusals, Rule 2 dominance, `CriticV0` vetoes,
+  dry-run default and no-built-in-TTS all dominate `gate_v2`.
+- **Demo / Makefile / tests**: `examples/gate_v2_demo.py` (6 scenarios / 8 cases:
+  v2 8/8, v1 3/8, unsafe_dispatches 0, all_passed true); Makefile `dataset-gate-v2`,
+  `train-gate-v2`, `bench-gate-v2`, `gate-v2-demo`; `tests/test_gate_v2.py` 45 tests,
+  0 skips; full suite **752 OK, 17 skipped**.
+- **Docs**: PROTOCOL §6.11; `bench/gate_v2/README.md`; README/CURRENT/V2 doc.
+
+**Honest limits:** tiny pure-stdlib sparse linear feature gate (829 features) — **not**
+a 0.1–0.5B neural classifier; synthetic deterministic worlds and authored templates;
+no live macOS AX / real Chromium / live microphone / real ASR; same-round benchmark.
+
 ## Round 14 — pure-stdlib forward-dynamics world model (`tide-world-v0`, 2026-12-18)
 
 **What landed (additive, pure stdlib, default off, no commits, no pyproject change).**

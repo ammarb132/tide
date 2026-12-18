@@ -1,4 +1,4 @@
-.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check dataset-stream-intent train-stream-intent bench-stream-intent stream-intent-demo dataset-critic train-critic bench-critic critic-demo dataset-world train-world bench-world world-demo
+.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check dataset-stream-intent train-stream-intent bench-stream-intent stream-intent-demo dataset-critic train-critic bench-critic critic-demo dataset-world train-world bench-world world-demo dataset-gate-v2 train-gate-v2 bench-gate-v2 gate-v2-demo
 
 PYTHON ?= python3
 
@@ -121,3 +121,15 @@ bench-world:
 
 world-demo:
 	PYTHONPATH=src $(PYTHON) examples/world_v0_demo.py --json
+
+dataset-gate-v2:
+	PYTHONPATH=src $(PYTHON) -m tide.generate_gate_v2 --out data/d8_gate_v2 --seed 0
+
+train-gate-v2:
+	PYTHONPATH=src $(PYTHON) -m tide.gate_v2 train --data data/d8_gate_v2 --out models/tide-gate-v2 --seed 0
+
+bench-gate-v2:
+	PYTHONPATH=src:. $(PYTHON) -m bench.gate_v2.run --out bench/gate_v2/out
+
+gate-v2-demo:
+	PYTHONPATH=src $(PYTHON) examples/gate_v2_demo.py

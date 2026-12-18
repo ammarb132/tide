@@ -147,12 +147,19 @@ def __getattr__(name: str):
         from . import gate_v1
 
         return getattr(gate_v1, name)
+    if name in ("GateV2", "GateV2Decision"):
+        from . import gate_v2
+
+        return getattr(gate_v2, name)
     if name in (
         "LedgerContext",
         "ledger_context_from_ledger",
         "candidate_actions_v1",
         "candidate_features_v1",
         "extract_text_v1",
+        "normalize_asr_text",
+        "candidate_actions_v2",
+        "candidate_features_v2",
     ):
         from . import candidates
 
@@ -309,6 +316,11 @@ __all__ = [
     "GateV1",
     "GateDecision",
     "GateV0Baseline",
+    "GateV2",
+    "GateV2Decision",
+    "normalize_asr_text",
+    "candidate_actions_v2",
+    "candidate_features_v2",
     "LedgerContext",
     "ledger_context_from_ledger",
     "candidate_actions_v1",

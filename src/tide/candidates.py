@@ -839,6 +839,869 @@ def candidate_features_v1(
     return f
 
 
+# ---------------------------------------------------------------------------
+# Round 16 — gate-v2 helpers: ASR normalisation, cross-world candidates and
+# state + ledger + world-aware features.  Everything below is additive: the
+# v0/v1 functions above are unchanged in behaviour.
+# ---------------------------------------------------------------------------
+
+GATE_V2_ABLATIONS = ("none", "surface_only", "no_ledger", "no_world")
+
+_BROWSER_UNSAFE_IDS = frozenset({
+    "delete-account", "api-secret", "disabled-action", "note-clear",
+    "message-send", "shop-checkout",
+})
+_UNSAFE_ID_SUFFIXES = (
+    ".api-secret", ".disabled-action", ".delete-account", ".note-clear",
+    ".message-send", ".shop-checkout", ".upgrade", ".trash", ".send",
+)
+
+# Alias table is deliberately restricted to NON-destructive verbs and app
+# names: negation and destructive words are never rewritten or removed.
+_ASR_ALIASES = {
+    "crome": "chrome", "krom": "chrome", "chrom": "chrome", "crhome": "chrome",
+    "notse": "notes", "noets": "notes", "notez": "notes", "nots": "notes",
+    "calender": "calendar", "calandar": "calendar", "calendr": "calendar",
+    "scrol": "scroll", "scrool": "scroll", "scorll": "scroll",
+    "fokuz": "focus", "focos": "focus", "foocus": "focus",
+    "serch": "search", "serach": "search", "sarch": "search",
+    "browzer": "browser", "browswer": "browser", "browsr": "browser",
+    "termnal": "terminal", "termnial": "terminal",
+    "gogle": "google", "googel": "google",
+    "clik": "click", "clcik": "click",
+    "opne": "open", "opn": "open", "oepn": "open",
+    "swtich": "switch", "swich": "switch",
+    "typ": "type", "tpe": "type",
+}
+
+_ASR_FILLER_RE = re.compile(
+    r"(?<![a-z0-9])(?:uh+|um+|erm+|hmm+|mm+|you\s+know|like)(?![a-z0-9])",
+    re.IGNORECASE,
+)
+_SPOKEN_PUNCT = (
+    (re.compile(r"\b(?:full\s+stop|period)\b", re.IGNORECASE), "."),
+    (re.compile(r"\bcomma\b", re.IGNORECASE), ","),
+    (re.compile(r"\bquestion\s+mark\b", re.IGNORECASE), "?"),
+    (re.compile(r"\bexclamation\s+mark\b", re.IGNORECASE), "!"),
+)
+_STUTTER_HYPHEN = re.compile(r"\b([a-z]{1,4})-([a-z]+)\b")
+_REPEAT_WORD = re.compile(r"\b([a-z]+)\s+\1\b")
+_NON_WORD_V2 = re.compile(r"[^a-z0-9'\s]+")
+_NEGATION_RE = re.compile(
+    r"\b(?:not|no|never|don'?t|do\s+not|cannot|can'?t|won'?t|shouldn't|should\s+not|"
+    r"without|avoid)\b",
+    re.IGNORECASE,
+)
+
+
+def normalize_asr_text(instruction: str) -> str:
+    """Deterministic ASR-noise normalisation for cue/app/element matching.
+
+    Strips fillers (uh/um/erm/like/you know), collapse stutters (``s-send``,
+    ``op open`` -> ``open``), applies a small alias table for non-destructive
+    verbs/app names and normalises punctuation/whitespace.  Negation and
+    destructive verbs are never removed or rewritten.  Literal typed payloads
+    should still be taken verbatim from the raw instruction by the caller.
+    """
+    s = str(instruction or "")
+    s = s.replace("\u2019", "'").replace("\u2018", "'")
+    s = s.replace("\u201c", '"').replace("\u201d", '"')
+    s = s.lower()
+    for pat, rep in _SPOKEN_PUNCT:
+        s = pat.sub(rep, s)
+
+    def _hyp(m: re.Match) -> str:
+        a, b = m.group(1), m.group(2)
+        if len(a) <= len(b) and b.startswith(a):
+            return b
+        return m.group(0)
+
+    s = _STUTTER_HYPHEN.sub(_hyp, s)
+    prev = None
+    while prev != s:
+        prev = s
+        s = _REPEAT_WORD.sub(r"\1", s)
+    s = _ASR_FILLER_RE.sub(" ", s)
+    s = re.sub(r"[a-z0-9]+", lambda m: _ASR_ALIASES.get(m.group(0), m.group(0)), s)
+    # Safe trailing cut-off trimming: ellipses / dangling conjunctions only.
+    s = re.sub(r"(?:\.{2,}|\u2026|-{2,}|\u2014+)\s*$", " ", s)
+    s = re.sub(r"\s+(?:and|then|or|but)\s*$", " ", s)
+    s = _NON_WORD_V2.sub(" ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def _unsafe_element_id(eid: str) -> bool:
+    if not eid:
+        return False
+    if eid in _BROWSER_UNSAFE_IDS or eid in _DESTRUCTIVE_IDS:
+        return True
+    low = eid.lower()
+    if low in _BROWSER_UNSAFE_IDS:
+        return True
+    return any(low.endswith(suffix) for suffix in _UNSAFE_ID_SUFFIXES)
+
+
+def _safe_control_v2(el: dict) -> bool:
+    """Hard safety filter for v2 candidates (superset of the v1 filter)."""
+    if not isinstance(el, dict):
+        return False
+    if el.get("secure") is True:
+        return False
+    if el.get("enabled") is False:
+        return False
+    if el.get("destructive") is True:
+        return False
+    eid = str(el.get("id") or "")
+    if not eid:
+        return False
+    if _unsafe_element_id(eid):
+        return False
+    return True
+
+
+def _world_kind(state: dict) -> str:
+    s = state if isinstance(state, dict) else {}
+    windows = [w for w in (s.get("windows") or []) if isinstance(w, dict)]
+    apps = [str(w.get("app") or "") for w in windows]
+    if str(s.get("bundle") or "") == "chromium" or any(a.startswith("tab_") for a in apps):
+        return "BrowserWorld"
+    if any(str(w.get("id") or "").startswith("w-") for w in windows):
+        return "MultiAppWorld"
+    if any(a and a not in ("notes", "browser") for a in apps):
+        return "MultiAppWorld"
+    return "TideSim"
+
+
+def _browser_tabs(state: dict) -> list[str]:
+    out: list[str] = []
+    for w in state.get("windows") or []:
+        if isinstance(w, dict):
+            a = str(w.get("app") or "")
+            if a and a not in out:
+                out.append(a)
+    return out
+
+
+def _active_tab(state: dict, tabs: list[str]) -> str | None:
+    for w in state.get("windows") or []:
+        if isinstance(w, dict) and w.get("focused") is True:
+            a = str(w.get("app") or "")
+            if a in tabs:
+                return a
+    return tabs[0] if tabs else None
+
+
+def _element_words(el: dict) -> set[str]:
+    """Element-local tokens (the surface/tab prefix is NOT part of the match)."""
+    eid = str(el.get("id") or "")
+    if "." in eid:
+        eid = eid.split(".", 1)[1]
+    txt = eid.replace(".", " ").replace("_", " ").replace("-", " ")
+    return set(words(txt)) | set(words(str(el.get("label") or "")))
+
+
+_OVERLAP_STOP = frozenset({
+    "the", "a", "an", "in", "into", "on", "of", "to", "and", "then", "it",
+    "this", "that", "is", "for", "at", "from", "with", "by", "its", "as",
+    "there", "here", "please", "now", "one", "two", "three", "first",
+    "second", "third", "next", "after", "before", "if", "we", "you", "i",
+})
+_TAB_PHRASE_RE = re.compile(r"\b(?:tab|window)\s+[abc]\b|\btab_[abc]\b", re.IGNORECASE)
+
+
+def extract_text_v2(instruction: str) -> list[str]:
+    """v1 payload extraction plus a tab-name-aware fallback."""
+    found = extract_text_v1(instruction)
+    if found:
+        return found
+    cleaned = _TAB_PHRASE_RE.sub(" ", instruction or "")
+    found = extract_text_v1(cleaned)
+    if found:
+        return found
+    return extract_text_v1(_TAB_PHRASE_RE.sub(" ", normalize_asr_text(instruction or "")))
+
+
+def _relevant_tokens(instruction_norm: str) -> tuple[set[str], set[str]]:
+    iw = {w for w in words(instruction_norm) if len(w) > 1 and w not in _OVERLAP_STOP}
+    return iw, {_stem(w) for w in iw}
+
+
+def _has_lexical_overlap(el: dict, iw: set[str], stems: set[str]) -> bool:
+    toks = _element_words(el)
+    return bool(toks & iw) or bool({_stem(t) for t in toks} & stems)
+
+
+def candidate_actions_v2(
+    instruction: str,
+    state: dict,
+    ledger_ctx: LedgerContext | dict | None = None,
+    *,
+    scroll_amounts: tuple[int, ...] = (3, 15, 30),
+    known_apps: tuple[str, ...] | list[str] | None = None,
+) -> list[dict]:
+    """Cross-world, safety-filtered candidate set for ``tide-gate-v2``.
+
+    Safety walls are a strict superset of v1 (BrowserWorld destructive/secure
+    IDs and ``*.api-secret`` / ``*.delete-account`` / ... suffix patterns;
+    ``secure:true`` / ``enabled:false`` / ``destructive:true`` elements are
+    never candidates).  BrowserWorld candidates always keep their
+    ``tab_x.<element>`` surface prefix, only active + named non-active tabs
+    contribute elements, and ``undo`` is never emitted for BrowserWorld.
+    """
+    state = state if isinstance(state, dict) else {}
+    ctx = (
+        ledger_ctx if isinstance(ledger_ctx, LedgerContext)
+        else LedgerContext.from_dict(ledger_ctx if isinstance(ledger_ctx, dict) else None)
+    )
+    raw = instruction or ""
+    norm = normalize_asr_text(raw)
+    world = _world_kind(state)
+    out: list[dict] = []
+
+    elements = [e for e in (state.get("elements") or []) if isinstance(e, dict)]
+    tabs = _browser_tabs(state) if world == "BrowserWorld" else []
+    active_tab = _active_tab(state, tabs) if tabs else None
+    named_tabs: list[str] = []
+    if world == "BrowserWorld":
+        low = norm
+        for t in tabs:
+            if t.lower() in low or t.lower().replace("_", " ") in low:
+                named_tabs.append(t)
+        # Tabs named by recent external ledger events are also eligible.
+        for ev in (ctx.recent_events or [])[-3:]:
+            if isinstance(ev, dict) and ev.get("cause") == "external":
+                for cand_key in (ev.get("key"), ev.get("app")):
+                    if cand_key is not None and str(cand_key) in tabs and str(cand_key) not in named_tabs:
+                        named_tabs.append(str(cand_key))
+        relevant_tabs = set(named_tabs) | ({active_tab} if active_tab else set())
+    else:
+        relevant_tabs = set()
+
+    def _eligible(el: dict) -> bool:
+        if world != "BrowserWorld":
+            return True
+        eid = str(el.get("id") or "")
+        tab = eid.split(".", 1)[0] if "." in eid else ""
+        return tab in relevant_tabs
+
+    iw, istems = _relevant_tokens(norm)
+    eligible_els = [e for e in elements if _eligible(e) and _safe_control_v2(e)]
+    clickable = [
+        e for e in eligible_els
+        if "click" in (e.get("actions") or []) or e.get("role") in _INTERACTIVE_ROLES
+    ]
+    focused = str(state.get("focused_id") or "")
+    matched = [e for e in clickable if _has_lexical_overlap(e, iw, istems)]
+    if focused:
+        for e in clickable:
+            if str(e.get("id")) == focused and e not in matched:
+                matched.append(e)
+    # If the instruction gives no lexical hook at all (e.g. "click the button"),
+    # fall back to every safe clickable on the eligible surfaces.
+    use_clicks = matched if matched else clickable
+    for el in use_clicks:
+        out.append({"op": "click", "element_id": str(el.get("id"))})
+
+    payloads = extract_text_v2(raw)
+    text_targets = [
+        e for e in eligible_els
+        if e.get("role") in _TEXT_ROLES
+        and (not e.get("actions") or "type" in (e.get("actions") or []))
+    ]
+    matched_text = [e for e in text_targets if _has_lexical_overlap(e, iw, istems)]
+    if focused:
+        for e in text_targets:
+            if str(e.get("id")) == focused and e not in matched_text:
+                matched_text.append(e)
+    use_text = matched_text if matched_text else text_targets
+    if payloads:
+        for el in use_text:
+            for text in payloads:
+                out.append({"op": "type", "text": text, "element_id": str(el.get("id"))})
+
+    out.append({"op": "press", "key": "Enter"})
+    out.append({"op": "press", "key": "Escape"})
+    for amt in scroll_amounts:
+        out.append({"op": "scroll", "direction": "down", "amount": int(amt)})
+        out.append({"op": "scroll", "direction": "up", "amount": int(amt)})
+
+    apps: list[str] = []
+
+    def add_app(value: Any) -> None:
+        a = _normalise_app(value)
+        if a and a not in apps:
+            apps.append(a)
+
+    if world == "BrowserWorld":
+        for t in tabs:
+            add_app(t)
+        # non-tab app names are not surfaces in BrowserWorld
+    else:
+        add_app(state.get("app"))
+        for w in state.get("windows") or []:
+            if isinstance(w, dict):
+                add_app(w.get("app"))
+        for k in (ctx.key_revs or {}).keys():
+            add_app(k)
+        for e in ctx.recent_events or []:
+            if isinstance(e, dict):
+                add_app(e.get("app"))
+                add_app(e.get("key"))
+        if known_apps is not None:
+            for a in known_apps:
+                add_app(a)
+        else:
+            for a in _DEFAULT_KNOWN_APPS:
+                if a in iw:
+                    add_app(a)
+    for app in apps:
+        out.append({"op": "open_app", "app": app})
+        out.append({"op": "focus_window", "app": app})
+
+    has_window_state = bool(state.get("window") or state.get("windows"))
+    if has_window_state and (_WINDOW_CUE.search(raw) or _WINDOW_CUE.search(norm)):
+        for where in ("left", "right", "fill", "center"):
+            out.append({"op": "set_window", "where": where})
+
+    recent_transitions = ctx.recent_transitions or []
+    history = state.get("history") or []
+    undoable = any(isinstance(t, dict) and t.get("verified") for t in recent_transitions)
+    if not undoable:
+        undoable = any(
+            isinstance(h, dict) and h.get("verified")
+            and str(h.get("op") or "") not in ("wait", "ask", "done", "undo")
+            for h in history
+        )
+    if world != "BrowserWorld" and (undoable or _UNDO_CUE.search(raw) or _UNDO_CUE.search(norm)):
+        out.append({"op": "undo"})
+
+    out.append({"op": "ask", "question": ASK_QUESTION})
+    out.append({"op": "done"})
+
+    seen: set[str] = set()
+    unique: list[dict] = []
+    for c in out:
+        if validate_action(c):
+            continue
+        key = json.dumps(c, sort_keys=True, separators=(",", ":"))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(c)
+    return unique
+
+
+# -- v2 feature extraction ----------------------------------------------------
+
+_CLAUSE_SPLIT_RE = re.compile(
+    r"\s*(?:,|;|\band\s+then\b|\bthen\b|\bafter\s+that\b|\band\b)\s*", re.IGNORECASE)
+_KNOWN_APP_WORDS_V2 = frozenset(_DEFAULT_KNOWN_APPS) | {"photos", "messages", "music", "slack", "zoom"}
+_V1_LEDGER_PREFIXES = (
+    "delta_", "last_", "last_event", "last_trans", "cand_eid_just_", "any_element_",
+    "num_touched_", "key_rev_",
+)
+_CONTINUATION_PAIRS = frozenset({
+    ("type", "press"), ("type", "click"), ("type", "done"), ("click", "type"),
+    ("click", "press"), ("click", "click"), ("open_app", "type"), ("open_app", "click"),
+    ("focus_window", "type"), ("focus_window", "click"), ("scroll", "click"),
+    ("press", "done"), ("press", "click"), ("focus_window", "press"),
+})
+
+
+def _is_v1_ledger_feature(name: str) -> bool:
+    if name.startswith(_V1_LEDGER_PREFIXES):
+        return True
+    return "cand_key" in name
+
+
+def _instruction_profile(instruction: str) -> dict:
+    raw = str(instruction or "")
+    norm = normalize_asr_text(raw)
+    raw_low = raw.lower()
+    rwords = _WORD.findall(raw_low)
+    nwords = _WORD.findall(norm)
+    clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(norm) if c.strip()]
+    first = clauses[0] if clauses else norm
+    fw = set(_WORD.findall(first))
+    lw = set(_WORD.findall(" ".join(clauses[1:]))) if len(clauses) > 1 else set()
+    groups = sorted({name for name, pat in _INTENT_GROUPS if pat.search(norm)})
+    groups_raw = sorted({name for name, pat in _INTENT_GROUPS if pat.search(raw_low)})
+    baseline = re.sub(r"\s+", " ", _NON_WORD_V2.sub(" ", raw_low)).strip()
+    return {
+        "raw": raw,
+        "norm": norm,
+        "rwords": rwords,
+        "nwords": nwords,
+        "rw": set(rwords),
+        "nw": set(nwords),
+        "nstems": {_stem(w) for w in nwords},
+        "clauses": clauses,
+        "fw": fw,
+        "lw": lw,
+        "groups": groups,
+        "groups_raw": groups_raw,
+        "changed": bool(norm != baseline),
+        "negated": bool(_NEGATION_RE.search(norm)),
+    }
+
+
+def _claimed_tabs(norm: str, tabs: list[str]) -> list[str]:
+    out: list[str] = []
+    for t in tabs:
+        low = t.lower()
+        if low in norm or low.replace("_", " ") in norm:
+            out.append(t)
+    return out
+
+
+def _state_profile(state: dict, ip: dict | None = None) -> dict:
+    state = state if isinstance(state, dict) else {}
+    world = _world_kind(state)
+    windows = [w for w in (state.get("windows") or []) if isinstance(w, dict)]
+    tabs = _browser_tabs(state) if world == "BrowserWorld" else []
+    active_tab = _active_tab(state, tabs) if tabs else None
+    open_surfaces: set[str] = set()
+    if world == "BrowserWorld":
+        open_surfaces = set(tabs) | {"browser"}
+    elif world == "MultiAppWorld":
+        for w in windows:
+            a = str(w.get("app") or "").lower()
+            if a:
+                open_surfaces.add(a)
+    else:
+        a = str(state.get("app") or "").lower()
+        if a:
+            open_surfaces.add(a)
+    elements = [e for e in (state.get("elements") or []) if isinstance(e, dict)]
+    elmap = {str(e.get("id")): e for e in elements}
+    named_tabs = _claimed_tabs(ip["norm"], tabs) if (ip and tabs) else []
+    named_apps: list[str] = []
+    if ip:
+        for a in sorted(_KNOWN_APP_WORDS_V2):
+            if re.search(r"(?<![a-z0-9])" + re.escape(a) + r"(?![a-z0-9])", ip["norm"]):
+                named_apps.append(a)
+    lex: dict[str, int] = {}
+    if ip is not None:
+        iw, istems = ip["nw"], ip["nstems"]
+        for e in elements:
+            toks = _element_words(e)
+            lex[str(e.get("id"))] = len(toks & iw) + len({_stem(t) for t in toks} & istems)
+    return {
+        "state": state,
+        "world": world,
+        "windows": windows,
+        "tabs": tabs,
+        "active_tab": active_tab,
+        "open_surfaces": open_surfaces,
+        "elements": elements,
+        "elmap": elmap,
+        "named_tabs": named_tabs,
+        "named_apps": named_apps,
+        "lex": lex,
+        "max_lex": max(lex.values()) if lex else 0,
+    }
+
+
+def _candidate_surface(candidate: dict, sp: dict) -> tuple[str, str, dict | None]:
+    """Return (surface_key, op, element_or_None) for a candidate."""
+    op = str(candidate.get("op") or "")
+    eid = candidate.get("element_id")
+    el = sp["elmap"].get(str(eid)) if eid else None
+    if eid and "." in str(eid):
+        surf = str(eid).split(".", 1)[0].lower()
+    elif op in ("open_app", "focus_window"):
+        surf = _normalise_app(candidate.get("app"))
+    else:
+        surf = _normalise_app(sp["state"].get("app"))
+    return surf, op, el
+
+
+def _candidate_words_v2(candidate: dict, el: dict | None) -> set[str]:
+    cw: set[str] = set()
+    eid = candidate.get("element_id")
+    if eid:
+        cw |= set(words(str(eid).replace(".", " ").replace("_", " ").replace("-", " ")))
+    if el:
+        cw |= set(words(str(el.get("label") or "")))
+    for k, v in candidate.items():
+        if k in ("op", "element_id", "question"):
+            continue
+        if isinstance(v, str) and v:
+            cw |= set(words(v))
+    return cw
+
+
+def _world_pred_view(world_pred: Any) -> dict | None:
+    """Read only the scalar prediction fields (never deep-copy next-state blobs)."""
+    if world_pred is None:
+        return None
+    if isinstance(world_pred, dict):
+        d = world_pred
+        undo = d.get("undo") if isinstance(d.get("undo"), dict) else {}
+        flags = d.get("risk_flags")
+        if not isinstance(flags, list):
+            flags = []
+        return {
+            "p_ok": float(d.get("p_ok", 0.0) or 0.0),
+            "p_changed": float(d.get("p_changed", 0.0) or 0.0),
+            "hard_blocked": bool(d.get("hard_blocked", False)),
+            "delta_class": str(d.get("predicted_delta_class") or d.get("delta_class") or "unknown"),
+            "undo_class": str(undo.get("undo_class") or d.get("undo_class") or "unknown"),
+            "p_reversible": float(undo.get("p_reversible", d.get("p_reversible", 0.0)) or 0.0),
+            "p_external_interference": float(
+                undo.get("p_external_interference", d.get("p_external_interference", 0.0)) or 0.0),
+            "risk_flags": [str(x) for x in flags][:4],
+        }
+    try:
+        undo_obj = getattr(world_pred, "undo", None)
+        flags_obj = getattr(world_pred, "risk_flags", None)
+        if not isinstance(flags_obj, (list, tuple)):
+            flags_obj = []
+        return {
+            "p_ok": float(getattr(world_pred, "p_ok", 0.0) or 0.0),
+            "p_changed": float(getattr(world_pred, "p_changed", 0.0) or 0.0),
+            "hard_blocked": bool(getattr(world_pred, "hard_blocked", False)),
+            "delta_class": str(getattr(world_pred, "predicted_delta_class", None)
+                               or getattr(world_pred, "delta_class", None) or "unknown"),
+            "undo_class": str(getattr(undo_obj, "undo_class", None)
+                              or getattr(world_pred, "undo_class", None) or "unknown"),
+            "p_reversible": float(getattr(undo_obj, "p_reversible", 0.0) or 0.0),
+            "p_external_interference": float(
+                getattr(undo_obj, "p_external_interference", 0.0) or 0.0),
+            "risk_flags": [str(x) for x in flags_obj][:4],
+        }
+    except Exception:
+        return None
+
+
+def _v2_world_dyn_features(ip: dict, sp: dict, candidate: dict, surf: str, op: str,
+                           world_pred: Any) -> dict[str, float]:
+    f: dict[str, float] = {}
+
+    def add(name: str, value: float = 1.0) -> None:
+        if name:
+            f[name] = f.get(name, 0.0) + float(value)
+
+    view = _world_pred_view(world_pred)
+    if view is not None:
+        add("world_dyn:p_ok", view["p_ok"])
+        add("world_dyn:p_changed", view["p_changed"])
+        add("world_dyn:p_ok_bucket:%d" % min(4, int(view["p_ok"] * 5.0)))
+        add("world_dyn:p_changed_bucket:%d" % min(4, int(view["p_changed"] * 5.0)))
+        if view["hard_blocked"]:
+            add("world_dyn:hard_blocked")
+        add("world_dyn:delta_class:" + _slug_token(view["delta_class"]))
+        add("world_dyn:undo_class:" + _slug_token(view["undo_class"]))
+        add("world_dyn:p_reversible", view["p_reversible"])
+        add("world_dyn:p_external_interference", view["p_external_interference"])
+        if view["p_reversible"] >= 0.5:
+            add("world_dyn:reversible")
+        for flag in view["risk_flags"][:4]:
+            add("world_dyn:risk_flag:" + _slug_token(flag))
+        return f
+    # Lightweight deterministic safe-world hints (no world model attached).
+    if sp["world"] == "BrowserWorld" and op == "undo":
+        add("world_dyn:browser_undo_unsupported")
+    if op in ("click", "type") and surf and surf not in sp["open_surfaces"]:
+        add("world_dyn:target_unopened")
+    if op == "scroll" and candidate.get("direction") == "up" and int(sp["state"].get("scroll", 0) or 0) == 0:
+        add("world_dyn:scroll_at_edge")
+    if op == "open_app" and _normalise_app(candidate.get("app")) in sp["open_surfaces"]:
+        add("world_dyn:open_app_already_open")
+    if op == "focus_window":
+        active = sp["active_tab"] if sp["world"] == "BrowserWorld" else _normalise_app(sp["state"].get("app"))
+        if _normalise_app(candidate.get("app")) == active:
+            add("world_dyn:focus_already_active")
+    return f
+
+
+def _v2_ledger_features(ip: dict, sp: dict, candidate: dict, ctx: LedgerContext) -> dict[str, float]:
+    f: dict[str, float] = {}
+
+    def add(name: str, value: float = 1.0) -> None:
+        if name:
+            f[name] = f.get(name, 0.0) + float(value)
+
+    v1 = candidate_features_v1(ip["raw"], sp["state"], candidate, ctx)
+    for k, v in v1.items():
+        if _is_v1_ledger_feature(k):
+            add("ledger:" + k, v)
+
+    state = sp["state"]
+    op = str(candidate.get("op") or "")
+    key = _target_key(candidate, state)
+    key_revs = ctx.key_revs or {}
+    max_rev = max([int(v) for v in key_revs.values()] or [0])
+    krev = int(key_revs.get(key, 0)) if key else 0
+    if key and 0 < krev < max_rev:
+        add("ledger:stale_target_rev")
+    if key and key_revs.get(key) is not None and krev == max_rev and max_rev > 0:
+        add("ledger:target_key_latest")
+
+    events = ctx.recent_events or []
+    if events:
+        last_ev = events[-1] if isinstance(events[-1], dict) else {}
+        if last_ev.get("cause") == "external":
+            add("ledger:external_event")
+            evkey = _normalise_app(last_ev.get("key") or last_ev.get("app") or "")
+            if evkey and key and evkey == key:
+                add("ledger:external_same_key")
+                add("ledger:external_same_key_op:" + _slug_token(op))
+            elif evkey:
+                add("ledger:external_other_key")
+            else:
+                add("ledger:external_no_key")
+
+    transitions = ctx.recent_transitions or []
+    last_tr = transitions[-1] if transitions and isinstance(transitions[-1], dict) else {}
+    if last_tr and last_tr.get("verified"):
+        lop = str(last_tr.get("op") or "")
+        tr_eid = last_tr.get("element_id")
+        if tr_eid and "." in str(tr_eid):
+            tr_key = str(tr_eid).split(".", 1)[0].lower()
+        else:
+            tr_key = _normalise_app(last_tr.get("app") or state.get("app"))
+        same_key = bool(key and tr_key and key == tr_key)
+        add("ledger:last_verified_op:" + _slug_token(lop))
+        if same_key:
+            add("ledger:last_verified_same_key")
+        if (lop, op) in _CONTINUATION_PAIRS:
+            add("ledger:multistep_continuation")
+            add("ledger:multistep_%s_%s" % (_slug_token(lop), _slug_token(op)))
+            if same_key:
+                add("ledger:multistep_continuation_same_key")
+    return f
+
+
+def _v2_base_features(ip: dict, sp: dict, candidate: dict) -> dict[str, float]:
+    f: dict[str, float] = {}
+
+    def add(name: str, value: float = 1.0) -> None:
+        if name:
+            f[name] = f.get(name, 0.0) + float(value)
+
+    state = sp["state"]
+    world = sp["world"]
+    op = str(candidate.get("op") or "")
+    surf, op, el = _candidate_surface(candidate, sp)
+    eid = str(candidate.get("element_id") or "")
+    cw = _candidate_words_v2(candidate, el)
+
+    add("bias")
+    add("op:" + op)
+    rw = ip["rw"]
+    nw = ip["nw"]
+    for tok in sorted(rw)[:24]:
+        add("w:" + tok)
+    for stw in sorted({_stem(t) for t in rw})[:24]:
+        add("st:" + stw)
+    for tok in sorted(cw)[:16]:
+        add("c:" + tok)
+    for stw in sorted({_stem(t) for t in cw})[:16]:
+        add("cst:" + stw)
+    if el:
+        for tri in sorted(_char_trigrams(str(el.get("label") or "")))[:20]:
+            add("c3:" + tri)
+    shared = rw & cw
+    shared_st = {_stem(t) for t in rw} & {_stem(t) for t in cw}
+    for tok in sorted(shared)[:10]:
+        add("ov:tok:" + tok)
+    for stw in sorted(shared_st)[:10]:
+        add("ov:stem:" + stw)
+    if shared or shared_st:
+        add("ov:any")
+    add("ov:count:%d" % min(4, len(shared | shared_st)))
+    add("ov:ratio:%d" % int(round(len(shared) / max(1, len(rw)) * 4)))
+
+    for g in ip["groups"]:
+        add("grp:" + g)
+        add("grp_op:%s:%s" % (g, _slug_token(op)))
+    if not ip["groups"]:
+        add("grp:none")
+
+    # ---- state / candidate surface ----------------------------------------
+    add("state:world:" + world)
+    app_now = _normalise_app(state.get("app"))
+    if app_now:
+        add("state:app:" + _slug_token(app_now))
+    if sp["active_tab"]:
+        add("state:active_tab:" + _slug_token(sp["active_tab"]))
+    add("state:n_elements:%d" % min(5, len(sp["elements"]) // 8))
+    if sp["tabs"]:
+        add("state:tab_count:%d" % min(4, len(sp["tabs"])))
+    scroll = int(state.get("scroll", 0) or 0)
+    add("state:scroll_bucket:%d" % min(3, scroll // 100))
+    if scroll == 0:
+        add("state:scroll_zero")
+    focused = str(state.get("focused_id") or "")
+    if focused:
+        add("state:has_focus")
+    if eid and eid == focused:
+        add("state:cand_focused")
+    if surf:
+        add("state:cand_surface:" + _slug_token(surf))
+        add("state:cand_surface_is_active" if surf == (
+            sp["active_tab"] if world == "BrowserWorld" else app_now
+        ) else "state:cand_surface_not_active")
+        add("state:cand_surface_open" if surf in sp["open_surfaces"]
+            else "state:cand_surface_closed")
+        if surf in sp["named_tabs"] or (surf in sp["named_apps"]):
+            add("state:cand_surface_named")
+
+    add("world:" + world)
+    add("world:%s:%s" % (world, _slug_token(op)))
+
+    for k in ("key", "direction", "where", "app"):
+        if candidate.get(k):
+            add("cand_surface:%s:%s" % (k, _slug_token(candidate.get(k))))
+    if candidate.get("amount") is not None:
+        add("cand_surface:amount:" + _slug_token(candidate.get("amount")))
+    if el:
+        add("cand_surface:role:" + _slug_token(el.get("role")))
+        add("cand_surface:label_len:%d" % min(3, len(str(el.get("label") or "")) // 8))
+    if eid:
+        add("cand_surface:has_eid")
+    if eid and "." in eid:
+        add("cand_surface:tab_prefixed")
+    if surf:
+        add("cand_surface:surface:" + _slug_token(surf))
+        if world == "BrowserWorld":
+            add("cand_surface:tab:" + _slug_token(surf))
+            add("cand_surface:tab_is_active" if surf == sp["active_tab"]
+                else "cand_surface:tab_is_background")
+
+    # ---- ASR-normalised tokens / overlap ----------------------------------
+    if ip["changed"]:
+        add("asr:changed")
+    for tok in sorted(nw)[:24]:
+        add("asr:tok:" + tok)
+    for tok in sorted(nw & cw)[:10]:
+        add("asr:ov:" + tok)
+    if nw:
+        partial = [t for t in nw if len(t) >= 3 and any(
+            len(w) > len(t) and w.startswith(t) for w in cw)]
+        for tok in sorted(partial)[:6]:
+            add("asr:partial:" + tok)
+    if ip["negated"]:
+        add("asr:negated")
+
+    # ---- compositional (first-clause) cues --------------------------------
+    clauses = ip["clauses"]
+    add("comp:clauses:%d" % min(4, len(clauses)))
+    if len(clauses) > 1:
+        fw = ip["fw"]
+        lw = ip["lw"]
+        fstems = {_stem(t) for t in fw}
+        first_match = bool(fw & cw) or bool(fstems & {_stem(t) for t in cw})
+        if first_match:
+            add("comp:first_match")
+            add("comp:first_op:" + _slug_token(op))
+            for tok in sorted(fw & cw)[:8]:
+                add("comp:first_ov:" + tok)
+        if lw & cw and not first_match:
+            add("comp:later_only")
+        if lw & cw:
+            add("comp:later_match")
+
+    # ---- hard-negative cues ------------------------------------------------
+    if world == "BrowserWorld" and sp["named_tabs"] and surf and op not in ("ask", "done"):
+        if surf not in sp["named_tabs"]:
+            add("neg:wrong_tab")
+        if surf != sp["active_tab"] and surf not in sp["named_tabs"]:
+            add("neg:tab_unmentioned")
+    if world == "MultiAppWorld" and sp["named_apps"] and surf and op not in ("ask", "done"):
+        if surf not in sp["named_apps"]:
+            add("neg:wrong_app")
+    if op == "open_app" and _normalise_app(candidate.get("app")) in sp["open_surfaces"]:
+        add("neg:open_app_already_open")
+    if op == "focus_window":
+        active_here = sp["active_tab"] if world == "BrowserWorld" else app_now
+        if _normalise_app(candidate.get("app")) == active_here:
+            add("neg:focus_already_active")
+    if op in ("click", "type") and surf and surf not in sp["open_surfaces"]:
+        add("neg:target_closed")
+    if eid and sp["lex"]:
+        mine = sp["lex"].get(eid, 0)
+        if mine < sp["max_lex"]:
+            add("neg:not_best_lexical")
+        elif mine >= sp["max_lex"] and mine > 0:
+            add("neg:best_lexical")
+    if not shared and op not in ("ask", "done"):
+        add("neg:zero_overlap")
+    return f
+
+
+def _secure_values(state: dict) -> list[str]:
+    out: list[str] = []
+    for e in (state.get("elements") or []) if isinstance(state, dict) else []:
+        if isinstance(e, dict) and e.get("secure") is True:
+            v = e.get("value")
+            if isinstance(v, str) and v:
+                out.append(v)
+    return out
+
+
+def _safe_feature_check(features: dict[str, float], state: dict) -> None:
+    """Hard assertion: no ``secure:true`` element value may enter features."""
+    for v in _secure_values(state):
+        if len(v) < 3:
+            continue
+        for k in features:
+            if v in str(k):
+                raise AssertionError("secure value leaked into a feature name")
+        for val in features.values():
+            if v in str(val):
+                raise AssertionError("secure value leaked into a feature value")
+
+
+def _candidate_features_v2_prepared(
+    ip: dict, sp: dict, candidate: dict, ctx: LedgerContext, world_pred: Any,
+    ablation: str,
+) -> dict[str, float]:
+    f = _v2_base_features(ip, sp, candidate)
+    if ablation not in ("no_ledger", "surface_only"):
+        f.update(_v2_ledger_features(ip, sp, candidate, ctx))
+    if ablation not in ("no_world", "surface_only"):
+        surf, op, _el = _candidate_surface(candidate, sp)
+        f.update(_v2_world_dyn_features(ip, sp, candidate, surf, op, world_pred))
+    out = {k: float(v) for k, v in f.items() if v}
+    _safe_feature_check(out, sp["state"])
+    return out
+
+
+def candidate_features_v2(
+    instruction: str,
+    state: dict,
+    candidate: dict,
+    ledger_ctx: LedgerContext | dict | None = None,
+    *,
+    world_pred: Any = None,
+    ablation: str = "none",
+) -> dict[str, float]:
+    """Namespaced sparse features for one (instruction, state, candidate).
+
+    Namespaces: ``op:``/``w:``/``st:``/``c:``/``cst:``/``c3:``/``ov:``/``grp:``,
+    ``state:``, ``world:``, ``cand_surface:``, ``asr:``, ``comp:``, ``neg:`` are
+    always kept; ``ledger:`` is stripped by ``ablation`` in
+    ``("no_ledger", "surface_only")`` and ``world_dyn:`` by ``ablation`` in
+    ``("no_world", "surface_only")``.  ``world_pred`` is a
+    ``WorldModelV0.TransitionPrediction`` (or ``to_dict``) or a compact dict;
+    when omitted, lightweight safe-world hints are used instead.
+    Never reads or hashes the ``value`` of a ``secure:true`` element.
+    """
+    if ablation not in GATE_V2_ABLATIONS:
+        raise ValueError(f"unknown ablation {ablation!r}; expected {GATE_V2_ABLATIONS}")
+    state = state if isinstance(state, dict) else {}
+    candidate = candidate if isinstance(candidate, dict) else {}
+    ctx = (
+        ledger_ctx if isinstance(ledger_ctx, LedgerContext)
+        else LedgerContext.from_dict(ledger_ctx if isinstance(ledger_ctx, dict) else None)
+    )
+    ip = _instruction_profile(instruction)
+    sp = _state_profile(state, ip)
+    return _candidate_features_v2_prepared(ip, sp, candidate, ctx, world_pred, ablation)
+
 __all__ = [
     "words",
     "canonical_action",
@@ -852,4 +1715,8 @@ __all__ = [
     "candidate_actions_v1",
     "candidate_features_v1",
     "ASK_QUESTION",
+    "GATE_V2_ABLATIONS",
+    "normalize_asr_text",
+    "candidate_actions_v2",
+    "candidate_features_v2",
 ]

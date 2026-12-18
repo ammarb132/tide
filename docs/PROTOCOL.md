@@ -1253,3 +1253,83 @@ offline and quiet.
   timer-based fake audio; real headless Chromium is only an optional separately
   exercised path, and live microphone, neural SFT planners and real-desktop multi-app
   live dispatch remain unexercised.
+
+### 6.11 Additive round-16 `tide-gate-v2` gate / weights (no schema break)
+
+`tide.receipt.v0`, `tide.plan.v0` and `tide.gate.v1.weights` are unchanged.  The default
+`ConductorConfig.gate` stays `"v1"` and every profile still requires `gate="v1"`, so
+Round 1–15 receipts/cascade shapes are byte-identical.
+
+**Weights (`tide.gate.v2.weights`).**  `models/tide-gate-v2/weights.json` is a tiny
+pure-stdlib sparse linear candidate scorer — **not** a 0.1–0.5B neural classifier:
+22,339 bytes (budget ≤ 32,000 via deterministic `_trim_to_budget(32000)`), sha256
+`4f0dca53f1ae02669891756b3e9f9029bc5c2b2225585de8a69b07121e7d1e6a`, 829 kept features
+(1,491 raw; prune |w| < 1e-4), temperature 0.9333, `min_prob = 0.0`,
+`min_margin = 0.0`, `ablation = "none"`, seed 0.  Top-level keys: `schema`,
+`version="tide-gate-v2"`, `weights` (feature-name → float), `temperature`, `min_prob`,
+`min_margin`, `ablation`, `seed`, `feature_count`, `train_meta` (epochs 22, lr 0.45,
+l2 2e-3, 5,280 updates).  `metrics.json` (schema `tide.gate.v2.metrics`) records
+weights sha256/bytes, val-only temperature + threshold calibration (`nll_before
+0.187198 → nll_after 0.186177`, ECE 0.030474 → 0.024162) and per-split/per-slice
+top1/ECE/Brier/NLL/precision/safety metrics (`val` top1 0.944444, `test_heldout`
+top1 0.944444, safety wrong 0.0 both).  Load/save: `GateV2.load/save/to_dict`,
+`GateV2.train`, `.calibrate`, `.evaluate_split`, `.score_candidates`, `.decide`.
+Malformed schema/version/weights/temperature/ablation raise `ValueError`.
+
+**Decision.**  `GateV2.decide(instruction, state, ledger_ctx=None)` builds
+`candidate_actions_v2(...)`, scores with one sparse linear weight set, softmaxes
+logits / temperature, then on the top-1: (1) `_guardrail_reason_v2` (v1 guardrails,
+then ASR-normalised text without quoted literals, plus secure/clear-cue/ambiguous
+checks) → `{"op":"ask"}` abstained; (2) top-1 is `ask` → `ask_selected`;
+(3) `WorldModelV0` hard-block (`world_hard_blocked`); (4) `p1 < min_prob`
+(`low_probability`); (5) `margin < min_margin` (`low_margin`); else `confident` top-1.
+`GateV2Decision(GateDecision)` is duck-compatible with the v1 decision (`.action`,
+`.abstained`, `.reason`, `.confidence`, `.margin`, `.candidates_count`, `.top_k`,
+`.latency_ms`) and adds `.world` (`TideSim`/`MultiAppWorld`/`BrowserWorld`),
+`.world_blocked_count`, `.model_version="tide-gate-v2"`.
+
+**Candidates (`candidate_actions_v2`) / features (`candidate_features_v2`).**
+`GATE_V2_ABLATIONS = ("none", "surface_only", "no_ledger", "no_world")`.
+`candidate_actions_v2` adds BrowserWorld tab scoping (only the active tab is always
+eligible; other tabs only when named in the instruction or in the last 3 external
+events), tab-prefixed element ids, a hard `_safe_control_v2` filter (never `secure:true`,
+`enabled:false`, destructive ids/suffixes such as `delete`, `trash`, `send`, `checkout`,
+`api-secret`, `disabled`), and **no `undo` candidate for BrowserWorld**.  Features are
+namespaced: always-kept `bias`, `op:*`, `w:*`, `st:*`, `c:*`, `cst:*`, `c3:*`, `ov:*`,
+`grp:*`, `grp_op:*`, `state:*`, `world:*`, `cand_surface:*`, `asr:*`, `comp:*`, `neg:*`
+plus the strippable `ledger:*` and `world_dyn:*` families.  `surface_only` strips both
+ledger and world_dyn; `no_ledger` strips `ledger:*`; `no_world` strips `world_dyn:*`.
+A `secure:true` element `value` is never read, hashed, logged or featurized (canary
+test in `tests/test_gate_v2.py`).  `world_dyn:*` supports an optional
+`WorldModelV0.predict_transition` prediction or lightweight safe hints when no world
+model is supplied.
+
+**Dataset.**  `data/d8_gate_v2/` (schema `tide.dataset.gate.v2`): 384 steps =
+240 train / 72 val / 72 test_heldout across 9 slices and 3 worlds, 41-state compact
+state pool, 272.8 KB total, zero-leakage audit (`meta.json`; overlap 0 across splits
+and vs prior datasets/bench banks), 100% gold in `candidate_actions_v2`.
+`src/tide/generate_gate_v2.py` reproduces it byte-identically (`--seed 0`).
+
+**Conductor `gate="v2"` (additive).**  `ConductorConfig.gate` now accepts
+`off | v1 | v2` (default **`v1`**); optional `ConductorConfig.gate_v2_model` and CLI
+`--gate v2` / `--gate-v2-model PATH`; `_MODELS` includes
+`("tide-gate-v2","models/tide-gate-v2/weights.json")` so `probe_conductor()` reports
+`tide-gate-v2.present = true`.  When v2's gate decision wins the single-step fast path,
+the cascade sets `selected_stage="gate_v2"`, `planner_source="gate_v2"`, the validated
+one-node plan id/planner_source `"gate_v2"` (v1 still emits `"gate_v1"` so v1 receipts
+are byte-identical).  Precedence is unchanged: Stage 0 `safety_refusal`, planner
+`safety_refusal`, multi-step/BrowserWorld/ledger DAG dominance, `CriticV0` veto, the
+dry-run default, `LedgerExecutor` guards and the no-built-in-TTS policy all still
+dominate `gate_v2` (tests in `tests/test_gate_v2.py`).
+
+**Benchmark (`tb-gate-v2.0`) & latency.**  `bench/gate_v2/` holds a locked 90-step
+held-out set and 8 arms; run `PYTHONPATH=src:. python3 -m bench.gate_v2.run --out
+bench/gate_v2/out`.  Latency is a **best-case compute-latency estimator**: `time.
+process_time_ns()`, GC paused, 1 untimed warm-up per arm, best (min) of 5 warm reps
+per step from identical shared inputs, p50/p90 across 90 steps.  Shared candidate
+generation, feature extraction and world prediction are precomputed once and excluded
+from the timed call (the timed scope is the per-arm decision over the shared
+candidates/features/world_pred); `tide-gate-v1` is timed on its own committed
+`decide()` pipeline.  It is **not** typical wall-clock latency.  Committed v2:
+top1 0.955556, closed-loop 0.988889, safety wrong 0.0, ECE 0.054956, p50/p90
+0.054/0.0795 ms; all 13 criteria + `all_true` true.
