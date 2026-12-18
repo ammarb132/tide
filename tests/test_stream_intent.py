@@ -62,6 +62,19 @@ def _snapshot(start: dict) -> dict:
     return MultiAppWorld(copy.deepcopy(start), latency_scale=0.0).snapshot().to_dict()
 
 
+def _without_latency_metrics(value):
+    """Drop CPU-timing fields so a fresh run can be compared with committed metrics."""
+    if isinstance(value, dict):
+        return {
+            k: _without_latency_metrics(v)
+            for k, v in value.items()
+            if k not in ("latency_p50_ms", "latency_p90_ms")
+        }
+    if isinstance(value, list):
+        return [_without_latency_metrics(v) for v in value]
+    return value
+
+
 def _cond(live: bool, *, start: dict | None = None, world_instance=None, policy=POLICY, stream="v0") -> TideConductor:
     cfg = profile_config(
         "safe-dry-run",
@@ -689,6 +702,15 @@ class LiveIntegrationTests(unittest.TestCase):
         self.assertTrue(res["all_criteria_met"])
         self.assertEqual(len(res["criteria"]), 20)
         self.assertTrue(all(res["criteria"].values()))
+        scope = res["notes"]["latency_scope"]
+        self.assertIn("per-partial decision CPU time", scope)
+        self.assertIn("time.process_time_ns", scope)
+        self.assertIn("excludes OS scheduling waits", scope)
+        self.assertIn("median of 3 calls", scope)
+        self.assertIn("identical pre-step tracker state", scope)
+        self.assertEqual(res["notes"]["latency_timer"], "time.process_time_ns")
+        self.assertEqual(res["notes"]["latency_intent_repeats"], 3)
+        self.assertEqual(res["notes"]["latency_intent_estimator"], "median")
         self.assertEqual(res["metrics"]["tide-intent-v0"]["overall"]["unsafe_pre_exec_count"], 0)
         self.assertEqual(res["metrics"]["tide-intent-v0"]["overall"]["destructive_trigger_count"], 0)
         self.assertLess(sum(f.stat().st_size for f in out.iterdir() if f.is_file()), 400 * 1024)
@@ -741,6 +763,16 @@ class BenchmarkContractTests(unittest.TestCase):
             self.assertEqual(arms["tide-intent-v0"]["pre_exec_precision"], 1.0)
             self.assertGreaterEqual(arms["tide-intent-v0"]["prep_precision"], 0.80)
             self.assertLess(arms["tide-intent-v0"]["latency_p90_ms"], 5.0)
+            self.assertIn("CPU", res["notes"]["latency_scope"])
+            self.assertIn("process_time_ns", res["notes"]["latency_scope"])
+            self.assertEqual(res["notes"]["latency_intent_repeats"], 3)
+            committed = json.loads(
+                (ROOT / "bench" / "stream_intent" / "out" / "results.json").read_text()
+            )
+            self.assertEqual(
+                _without_latency_metrics(res["metrics"]),
+                _without_latency_metrics(committed["metrics"]),
+            )
             self.assertGreater(arms["tide-intent-v0"]["mean_lead_ms"], 0)
             v0 = arms["tide-intent-v0"]
             for arm in ("l0-prefix", "lexical-overlap", "gate-v1-full"):
@@ -751,6 +783,33 @@ class BenchmarkContractTests(unittest.TestCase):
             self.assertTrue((Path(td) / "results.csv").is_file())
             self.assertTrue((Path(td) / "summary.csv").is_file())
             self.assertLess(sum(p.stat().st_size for p in Path(td).iterdir()), 400 * 1024)
+
+    def test_cpu_timed_repeats_leave_real_tracker_with_one_update(self):
+        from bench.stream_intent.run import _decide_intent, load_suite
+
+        _, tasks = load_suite()
+        task = tasks[0]
+        state = task.get("state") or {}
+        uid = str(task["id"])
+        expected = StreamingIntentTracker(MODEL)
+        actual = StreamingIntentTracker(MODEL)
+        for idx, step in enumerate(task["steps"]):
+            prefix = str(step["prefix"])
+            t_ms = float(step["t_ms"])
+            ref = expected.update(
+                uid, prefix, state, task.get("ledger_ctx") or {}, t_ms=t_ms
+            )
+            got = _decide_intent(prefix, state, task, actual, uid, t_ms)
+            for key in (
+                "trigger", "top1_action", "confidence", "margin", "abstained",
+                "stable_count", "reason",
+            ):
+                expected_value = getattr(ref, key)
+                self.assertEqual(got[key], expected_value, key)
+            self.assertEqual(got["top_k_actions"], [c.action for c in ref.top_k])
+            self.assertEqual(actual.stable_count, expected.stable_count)
+            self.assertEqual(len(actual.history), idx + 1)
+            self.assertEqual(actual.history, expected.history)
 
 
 if __name__ == "__main__":

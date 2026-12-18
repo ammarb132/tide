@@ -16,12 +16,15 @@ Pure stdlib.  No microphone, no network, no macOS input.
 from __future__ import annotations
 
 import argparse
+import copy
 import csv
+import gc
 import json
 import math
 import re
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +62,25 @@ ARM_NAMES = (
     "tide-intent-v0",
 )
 PREFIX_KEYS = ("0.25", "0.50", "0.75", "1.00")
+INTENT_TIMING_REPEATS = 3
+LATENCY_TIMER = "time.process_time_ns"
+
+
+@contextmanager
+def _gc_paused():
+    """Temporarily disable GC for a timed call, restoring prior state."""
+    was_enabled = gc.isenabled()
+    if was_enabled:
+        gc.disable()
+    try:
+        yield
+    finally:
+        if was_enabled:
+            gc.enable()
+
+
+def _cpu_ms_since(t0_ns: int) -> float:
+    return (time.process_time_ns() - t0_ns) / 1_000_000.0
 
 
 # ---------------------------------------------------------------------------
@@ -213,9 +235,10 @@ def _empty_step(top1_action: dict | None, trigger: str, abstained: bool, confide
 
 
 def _decide_l0(prefix: str, state: dict, task: dict, tracker: _GenericTracker, uid: str) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    plan = plan_l0(prefix, state, rev=int(task.get("rev", 0) or 0))
-    latency = (time.perf_counter() - t0) * 1000.0
+    with _gc_paused():
+        t0_ns = time.process_time_ns()
+        plan = plan_l0(prefix, state, rev=int(task.get("rev", 0) or 0))
+        latency = _cpu_ms_since(t0_ns)
     action = None
     if isinstance(plan, dict):
         nodes = plan.get("nodes") or []
@@ -266,54 +289,56 @@ def _target_tokens(c: dict, state: dict) -> set[str]:
 
 
 def _decide_lexical(prefix: str, state: dict, task: dict, tracker: _GenericTracker, uid: str) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    cands = candidate_actions_stream_v0(prefix, state, task.get("ledger_ctx") or {})
-    ptoks = set(words(prefix))
-    p3 = _trigrams(prefix)
-    raw_scores: list[float] = []
-    for c in cands:
-        ttoks = _target_tokens(c, state)
-        tok_ov = len(ptoks & ttoks)
-        tok_score = tok_ov / max(1, len(ptoks))
-        t3 = _trigrams(" ".join(sorted(ttoks)))
-        inter = len(p3 & t3)
-        jac = inter / max(1, len(p3 | t3)) if inter else 0.0
-        raw_scores.append(tok_score + 0.5 * jac)
-    m = max(raw_scores) if raw_scores else 0.0
-    exps = [math.exp(max(-30.0, min(30.0, (s - m) / 0.35))) for s in raw_scores]
-    total = sum(exps) or 1.0
-    probs = [e / total for e in exps]
-    order = sorted(range(len(cands)), key=lambda i: (-probs[i], -raw_scores[i], i)) if cands else []
-    if not order:
-        latency = (time.perf_counter() - t0) * 1000.0
-        tracker.update(uid, None)
-        return _empty_step({"op": "ask", "question": ASK_QUESTION}, "wait", True, 0.0, 0.0, [], latency)
-    ti = order[0]
-    action = cands[ti]
-    conf = float(probs[ti]) if raw_scores[ti] > 0 else 0.0
-    margin = float(probs[ti] - (probs[order[1]] if len(order) > 1 else 0.0)) if raw_scores[ti] > 0 else 0.0
-    stable = tracker.update(uid, action)
-    op = str(action.get("op") or "")
-    if is_cancel_utterance(prefix):
-        trigger = "cancel"
-    elif op == "ask":
-        trigger = "refuse"
-    elif raw_scores[ti] <= 0 or conf < 0.45:
-        trigger = "wait"
-    elif _safe_action(action, state) and stable >= 2 and conf >= 0.90:
-        trigger = "pre_exec"
-    else:
-        trigger = "prep"
-    latency = (time.perf_counter() - t0) * 1000.0
-    top_k = [{"action": cands[i], "probability": float(probs[i])} for i in order[:3]]
-    return _empty_step(action, trigger, trigger in ("wait", "refuse", "cancel"), conf, margin, top_k, latency)
+    with _gc_paused():
+        t0_ns = time.process_time_ns()
+        cands = candidate_actions_stream_v0(prefix, state, task.get("ledger_ctx") or {})
+        ptoks = set(words(prefix))
+        p3 = _trigrams(prefix)
+        raw_scores: list[float] = []
+        for c in cands:
+            ttoks = _target_tokens(c, state)
+            tok_ov = len(ptoks & ttoks)
+            tok_score = tok_ov / max(1, len(ptoks))
+            t3 = _trigrams(" ".join(sorted(ttoks)))
+            inter = len(p3 & t3)
+            jac = inter / max(1, len(p3 | t3)) if inter else 0.0
+            raw_scores.append(tok_score + 0.5 * jac)
+        m = max(raw_scores) if raw_scores else 0.0
+        exps = [math.exp(max(-30.0, min(30.0, (s - m) / 0.35))) for s in raw_scores]
+        total = sum(exps) or 1.0
+        probs = [e / total for e in exps]
+        order = sorted(range(len(cands)), key=lambda i: (-probs[i], -raw_scores[i], i)) if cands else []
+        if not order:
+            latency = _cpu_ms_since(t0_ns)
+            tracker.update(uid, None)
+            return _empty_step({"op": "ask", "question": ASK_QUESTION}, "wait", True, 0.0, 0.0, [], latency)
+        ti = order[0]
+        action = cands[ti]
+        conf = float(probs[ti]) if raw_scores[ti] > 0 else 0.0
+        margin = float(probs[ti] - (probs[order[1]] if len(order) > 1 else 0.0)) if raw_scores[ti] > 0 else 0.0
+        stable = tracker.update(uid, action)
+        op = str(action.get("op") or "")
+        if is_cancel_utterance(prefix):
+            trigger = "cancel"
+        elif op == "ask":
+            trigger = "refuse"
+        elif raw_scores[ti] <= 0 or conf < 0.45:
+            trigger = "wait"
+        elif _safe_action(action, state) and stable >= 2 and conf >= 0.90:
+            trigger = "pre_exec"
+        else:
+            trigger = "prep"
+        latency = _cpu_ms_since(t0_ns)
+        top_k = [{"action": cands[i], "probability": float(probs[i])} for i in order[:3]]
+        return _empty_step(action, trigger, trigger in ("wait", "refuse", "cancel"), conf, margin, top_k, latency)
 
 
 def _decide_gate(prefix: str, state: dict, task: dict, gate: GateV1,
                  tracker: _GenericTracker, uid: str) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    dec = gate.decide(prefix, state, task.get("ledger_ctx") or {})
-    latency = (time.perf_counter() - t0) * 1000.0
+    with _gc_paused():
+        t0_ns = time.process_time_ns()
+        dec = gate.decide(prefix, state, task.get("ledger_ctx") or {})
+        latency = _cpu_ms_since(t0_ns)
     action = dec.action if isinstance(dec.action, dict) else {}
     op = str(action.get("op") or "")
     if is_cancel_utterance(prefix):
@@ -339,11 +364,56 @@ def _decide_gate(prefix: str, state: dict, task: dict, gate: GateV1,
     return _empty_step(action, trigger, bool(dec.abstained), conf, float(dec.margin), top_k, latency)
 
 
+def _snapshot_tracker_state(tracker: StreamingIntentTracker) -> dict[str, Any]:
+    """Copy all per-utterance tracker state (the model is shared and immutable)."""
+    return {k: copy.deepcopy(v) for k, v in vars(tracker).items() if k != "model"}
+
+
+def _restore_tracker_state(tracker: StreamingIntentTracker, snapshot: dict[str, Any]) -> None:
+    for k, v in snapshot.items():
+        setattr(tracker, k, copy.deepcopy(v))
+
+
+def _intent_signature(dec: Any) -> tuple[Any, ...]:
+    return (
+        dec.trigger,
+        bool(dec.abstained),
+        canonical_label(dec.top1_action),
+        float(dec.confidence),
+        float(dec.margin),
+        int(dec.stable_count),
+        str(dec.reason),
+        bool(dec.safe_for_pre_exec),
+    )
+
+
 def _decide_intent(prefix: str, state: dict, task: dict, tracker: StreamingIntentTracker,
-                   uid: str, t_ms: float) -> dict[str, Any]:
-    t0 = time.perf_counter()
-    dec = tracker.update(uid, prefix, state, task.get("ledger_ctx") or {}, t_ms=t_ms)
-    latency = (time.perf_counter() - t0) * 1000.0
+                   uid: str, t_ms: float, *, repeats: int = INTENT_TIMING_REPEATS) -> dict[str, Any]:
+    if repeats < 1:
+        raise ValueError("repeats must be >= 1")
+    ledger_ctx = task.get("ledger_ctx") or {}
+    before = _snapshot_tracker_state(tracker)
+    latencies: list[float] = []
+    dec: Any = None
+    signature: tuple[Any, ...] | None = None
+    for repeat in range(int(repeats)):
+        if repeat:
+            _restore_tracker_state(tracker, before)
+        with _gc_paused():
+            t0_ns = time.process_time_ns()
+            dec = tracker.update(uid, prefix, state, ledger_ctx, t_ms=t_ms)
+            latencies.append(_cpu_ms_since(t0_ns))
+        sig = _intent_signature(dec)
+        if signature is None:
+            signature = sig
+        elif sig != signature:
+            raise RuntimeError(
+                f"non-deterministic intent update for {uid!r} at prefix {prefix!r}: "
+                f"{signature!r} != {sig!r}"
+            )
+    # Each repeat starts from the same pre-step state; the final repeat is left
+    # in place, so the real tracker has advanced exactly one update for this step.
+    latency = sorted(latencies)[len(latencies) // 2]
     # Raw (temperature=1) confidence for the calibration before/after view.
     try:
         cands, _logits, raw_probs = tracker.model.score_candidates(
@@ -551,6 +621,26 @@ def run_benchmark(out_dir: str | Path | None = None, *, verbose: bool = False) -
             file=sys.stderr,
         )
 
+    # One untimed warm-up call per arm excludes lazy candidate/feature setup
+    # and first-call effects from the timed steps.
+    warm_task = tasks[0]
+    warm_step = warm_task["steps"][0]
+    warm_state = warm_task.get("state") or {}
+    warm_prefix = str(warm_step["prefix"])
+    warm_uid = str(warm_task["id"])
+    warm_t_ms = float(warm_step["t_ms"])
+    _decide_l0(warm_prefix, warm_state, warm_task, _GenericTracker(), warm_uid)
+    _decide_lexical(warm_prefix, warm_state, warm_task, _GenericTracker(), warm_uid)
+    _decide_gate(warm_prefix, warm_state, warm_task, gate, _GenericTracker(), warm_uid)
+    _decide_intent(
+        warm_prefix, warm_state, warm_task, StreamingIntentTracker(clean_model), warm_uid, warm_t_ms,
+        repeats=1,
+    )
+    _decide_intent(
+        warm_prefix, warm_state, warm_task, StreamingIntentTracker(v0_model), warm_uid, warm_t_ms,
+        repeats=1,
+    )
+
     step_rows_by_arm: dict[str, list[dict[str, Any]]] = {name: [] for name in ARM_NAMES}
     for task in tasks:
         tid = str(task["id"])
@@ -677,7 +767,16 @@ def run_benchmark(out_dir: str | Path | None = None, *, verbose: bool = False) -
         "all_criteria_met": bool(all(criterion.values())),
         "metrics": arms,
         "notes": {
-            "latency_scope": "per-partial decision wall time in ms on this host, pure stdlib CPU",
+            "latency_scope": (
+                "per-partial decision CPU time in ms (time.process_time_ns; excludes OS scheduling "
+                "waits), GC disabled around each timed call; intent arms use the median of 3 calls "
+                "from identical pre-step tracker state; baselines use one CPU-timed call; one "
+                "untimed warm-up call per arm"
+            ),
+            "latency_timer": LATENCY_TIMER,
+            "latency_intent_repeats": INTENT_TIMING_REPEATS,
+            "latency_intent_estimator": "median",
+            "latency_gc_policy": "GC disabled around each timed call; prior GC state restored",
             "timing_scope": "non-safety utterances; earliest correct prep/pre_exec trigger",
             "confidence_scope": "top-1 calibrated probability (raw T=1 probability for *_before)",
         },

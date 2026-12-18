@@ -433,8 +433,12 @@ config/CLI/`--check` expose `stream_intent` (`off`/`v0`). Legacy `None` behavior
 Run of record: locked `tb-stream-intent-v0.1` (48 tasks, 6 categories × 8, 192 steps, 5 arms)
 reports `tide-intent-v0` top1 0.84375 vs gate-v1 0.671875 / l0 0.28125 / lexical 0.375 /
 clean-only 0.79167, early-intent 0.975, prep precision 0.98913, pre_exec precision 1.0,
-unsafe pre_exec 0, destructive 0, mean lead 429.49 ms, decision p90 2.69 ms, all 20 criteria
-true, zero utterance/payload/template overlap with d5. Model val ECE improves 0.1773→0.1282;
-benchmark ECE rises 0.0772→0.1460 under selection shift (reported, no pass criterion).
+unsafe pre_exec 0, destructive 0, mean lead 429.49 ms, warm per-partial decision CPU latency
+p50 1.19 ms / p90 2.6393 ms (`time.process_time_ns`; median of 3 updates from identical
+pre-step tracker state, GC disabled; one untimed warm-up per arm, real tracker single update
+per step; excludes OS scheduling waits), all 20 criteria true, zero utterance/payload/template
+overlap with d5. Model val ECE improves 0.1773→0.1282; benchmark ECE rises 0.0772→0.1460 under
+selection shift (reported, no pass criterion).
 Limits: synthetic text noise, linear model not neural transformer/audio encoder, hand-authored
-MultiAppWorld-shaped benchmark with partial-timeline lead, live mic/macOS `pre_exec` unexercised.
+MultiAppWorld-shaped benchmark with partial-timeline lead and warm per-decision CPU latency
+(not wall-clock/end-to-end), live mic/macOS `pre_exec` unexercised.

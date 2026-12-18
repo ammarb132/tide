@@ -113,8 +113,11 @@ destructive 0, ECE 0.1773→0.1282 (val-only calibration; thresholds prep 0.68/0
 pre_exec 0.70/0.60, stable ≥ 2). Test: top1 0.5812, prep precision 0.9189, pre_exec
 precision 1.000, unsafe 0. Locked benchmark (192 steps, 20/20 criteria):
 `tide-intent-v0` top1 **0.84375**, early-intent rate **0.975**, prep precision 0.98913,
-pre_exec precision 1.000, unsafe pre_exec 0, destructive 0, mean lead 429.49 ms, decision
-p90 2.69 ms — beating `l0-prefix` (0.28125 / 0.400), `lexical-overlap` (0.375 / 0.150),
+pre_exec precision 1.000, unsafe pre_exec 0, destructive 0, mean lead 429.49 ms, warm
+per-partial decision CPU latency p50 1.19 ms / p90 2.6393 ms (`time.process_time_ns`;
+median of 3 updates from identical pre-step tracker state, GC disabled, one untimed
+warm-up per arm; excludes OS scheduling waits and is not wall latency) — beating
+`l0-prefix` (0.28125 / 0.400), `lexical-overlap` (0.375 / 0.150),
 `gate-v1-full` (0.671875 / 0.825), and the clean-only ablation (0.79167 / 0.925). Zero
 utterance/payload/template/source-id overlap with d5. See
 `bench/stream_intent/README.md`, `data/d5_stream_intent/CARD.md`,
@@ -122,7 +125,8 @@ utterance/payload/template/source-id overlap with d5. See
 
 **Not claimed.** Linear sparse features, not a neural transformer/audio encoder; synthetic
 text ASR noise, not real mic/ASR; benchmark tasks are hand-authored MultiAppWorld-shaped
-toys with partial-timeline lead (not real wall-clock speedup); live macOS `pre_exec` and
+toys with partial-timeline lead (not real wall-clock speedup) and warm per-decision CPU
+latency (not wall-clock or end-to-end speech-to-action latency); live macOS `pre_exec` and
 live microphone remain unexercised. Benchmark ECE rises on its shifted selection
 distribution (0.077→0.146) and is reported rather than hidden.
 
