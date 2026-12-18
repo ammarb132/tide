@@ -1,3 +1,5 @@
+.PHONY: duplex-demo
+
 test:
 	PYTHONPATH=src python3 -m unittest discover -s tests -v
 
@@ -33,3 +35,6 @@ speculation-demo:
 
 bench-speculation:
 	PYTHONPATH=src python3 bench/speculation/run.py --policies baseline,prep,pre_exec
+
+duplex-demo:
+	PYTHONPATH=src python3 examples/duplex_voice_demo.py

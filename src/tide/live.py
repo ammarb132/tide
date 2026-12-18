@@ -33,6 +33,7 @@ from .protocol import PLAN_SCHEMA, RECEIPT_SCHEMA, Outcome, digest, state_digest
 from .schedule import CancelEpoch, Node, NodeResult, plan_from_dict, run_plan
 from .stream import StreamIntentBuffer, TranscriptChunk, load_transcript_jsonl, replay_chunks
 from .timeline import Clock
+from .speak import SPEAK_MODES, SpeechController, SpeechPolicy, build_speech_controller
 __all__ = ['RECEIPT_SCHEMA', 'detect_destructive_intent', 'state_for_planner', 'plan_l0', 'plan_request', 'NodeReceipt', 'TurnReceipt', 'DriftLedgerExecutor', 'LiveSession', 'main']
 _PLANNER_APPS = ('chrome', 'safari', 'notes', 'calendar', 'mail')
 _QUOTED_RE = re.compile('"[^"]*"|\\\'[^\\\']*\\\'')
@@ -447,6 +448,7 @@ class TurnReceipt:
     partials_seen: int = 0
     voice: dict | None = None
     speculation: dict | None = None
+    speech: dict | None = None
 
     def to_dict(self) -> dict:
         out = {'schema': self.schema, 'turn_id': self.turn_id, 'utterance': self.utterance, 'mode': self.mode, 'epoch': self.epoch, 'cancelled': bool(self.cancelled), 'ok': bool(self.ok), 'rev_before': self.rev_before, 'rev_after': self.rev_after, 'planner_source': self.planner_source, 'plan': self.plan, 'nodes': [n.to_dict() if hasattr(n, 'to_dict') else n for n in self.nodes], 'refusals': list(self.refusals), 'undo_stack': list(self.undo_stack), 'clock': self.clock, 'end_of_speech_to_first_effect_ms': self.end_of_speech_to_first_effect_ms, 'partials_seen': int(self.partials_seen)}
@@ -454,11 +456,13 @@ class TurnReceipt:
             out['voice'] = self.voice
         if self.speculation is not None:
             out['speculation'] = self.speculation
+        if self.speech is not None:
+            out['speech'] = self.speech
         return out
 
 class DriftLedgerExecutor:
 
-    def __init__(self, ledger: Ledger, engine: DriftEngine, *, observer=None, allow_destructive: bool=False, check_rev: bool=True, loop_guard: bool=True, clock: Clock | None=None, cancel_token=None, settle_ms: float=250.0):
+    def __init__(self, ledger: Ledger, engine: DriftEngine, *, observer=None, allow_destructive: bool=False, check_rev: bool=True, loop_guard: bool=True, clock: Clock | None=None, cancel_token=None, settle_ms: float=250.0, on_node_complete=None):
         self.ledger = ledger
         self.engine = engine
         self.observer = observer
@@ -468,6 +472,7 @@ class DriftLedgerExecutor:
         self.clock = clock
         self.cancel_token = cancel_token
         self.settle_ms = float(settle_ms)
+        self.on_node_complete = on_node_complete
         self.live = bool(getattr(engine, 'live', False))
         self.plan_rev: int | None = None
         self.node_receipts: list[NodeReceipt] = []
@@ -476,6 +481,17 @@ class DriftLedgerExecutor:
         self._pre_mapped_state_hash: str | None = None
         self._noop: dict[tuple, str] = {}
         self._lock = threading.Lock()
+
+    def _notify_node_complete(self, rec: NodeReceipt, t0: float) -> None:
+        """Speech hook: called after the node receipt is final and response.end
+        is marked, before feedback.end.  Speech must never break execution."""
+        cb = self.on_node_complete
+        if cb is None:
+            return
+        try:
+            cb(rec, t0)
+        except Exception:
+            pass
 
     @staticmethod
     def _as_node(node) -> Node:
@@ -571,6 +587,7 @@ class DriftLedgerExecutor:
             out.verified_expect = False if node.expect is not None else None
             out.node_status = status
             out.receipt = rec
+            self._notify_node_complete(rec, time.perf_counter())
             mark('feedback.end')
             return out
         mark('inference.start')
@@ -612,12 +629,13 @@ class DriftLedgerExecutor:
             rec = self._record(node, op=op, status='dry_run', ok=True, verified=False, effect=effect, error='dry-run (no input sent)', refusal_reason=None, drift_calls=calls, before_hash=before_hash, after_hash=before_hash, rev=self.ledger.rev, elapsed_ms=(time.perf_counter() - t0) * 1000.0, undoable=False)
             mark('response.end', rev=self.ledger.rev)
             mark('feedback.start')
-            mark('feedback.end')
             out = Outcome(ok=True, verified=False, effect=effect, error='dry-run (no input sent)')
             out.rev = self.ledger.rev
             out.verified_expect = None
             out.node_status = 'dry_run'
             out.receipt = rec
+            self._notify_node_complete(rec, time.perf_counter())
+            mark('feedback.end')
             return out
         engine_live = bool(getattr(self.engine, 'live', False))
         out = self.engine.execute(action, expect=node.expect, settle_ms=self.settle_ms if engine_live else 0.0)
@@ -656,6 +674,7 @@ class DriftLedgerExecutor:
         out.verified_expect = bool(out.verified) if node.expect is not None else None
         out.node_status = rec_status
         out.receipt = rec
+        self._notify_node_complete(rec, time.perf_counter())
         mark('feedback.end')
         return out
 
@@ -664,7 +683,7 @@ class DriftLedgerExecutor:
 
 class LiveSession:
 
-    def __init__(self, *, ledger: Ledger | None=None, engine: DriftEngine | None=None, observer=None, planner=None, live: bool | None=None, allow_destructive: bool=False, check_rev: bool=True, loop_guard: bool=True, max_parallel: int=1, settle_ms: float=250.0, state_fn=None, source=None, transport=None, start_observer: bool=False, speculate: str | 'SpeculationPolicy' = 'off'):
+    def __init__(self, *, ledger: Ledger | None=None, engine: DriftEngine | None=None, observer=None, planner=None, live: bool | None=None, allow_destructive: bool=False, check_rev: bool=True, loop_guard: bool=True, max_parallel: int=1, settle_ms: float=250.0, state_fn=None, source=None, transport=None, start_observer: bool=False, speculate: str | 'SpeculationPolicy' = 'off', speak: str | SpeechPolicy | SpeechController = 'off'):
         self.ledger = ledger if ledger is not None else Ledger()
         self.observer = observer
         if self.observer is not None and getattr(self.observer, 'ledger', None) is None:
@@ -703,10 +722,26 @@ class LiveSession:
         self._turn_no = 0
         self.last_error: str | None = None
         self._observer_started = False
-        self.executor = DriftLedgerExecutor(self.ledger, self.engine, observer=self.observer, allow_destructive=self.allow_destructive, check_rev=self.check_rev, loop_guard=self.loop_guard, clock=None, cancel_token=None, settle_ms=self.settle_ms)
+        self.speaker = build_speech_controller(speak, cancel_epoch=self.cancel_epoch)
+        self.executor = DriftLedgerExecutor(self.ledger, self.engine, observer=self.observer, allow_destructive=self.allow_destructive, check_rev=self.check_rev, loop_guard=self.loop_guard, clock=None, cancel_token=None, settle_ms=self.settle_ms, on_node_complete=self._on_node_complete)
         self.executor.live = self.live
         if start_observer and self.observer is not None:
             self.start_observer()
+
+    def _on_node_complete(self, node_receipt: NodeReceipt, t0: float) -> None:
+        """Wire a finished node receipt into early speech (never raises)."""
+        try:
+            clock = getattr(self.executor, 'clock', None)
+            self.speaker.on_node_verified(node_receipt, verified_t0=t0, clock=clock)
+        except Exception:
+            pass
+
+    def stop_speaking(self, reason: str = 'barge_in', *, clock: Clock | None = None) -> float:
+        """Immediately cancel active TTS playback and clear queued phrases."""
+        try:
+            return float(self.speaker.stop_now(reason=reason, clock=clock))
+        except Exception:
+            return 0.0
 
     def start_observer(self):
         if self.observer is not None and (not self._observer_started):
@@ -715,6 +750,10 @@ class LiveSession:
         return self._observer_started
 
     def close(self) -> None:
+        try:
+            self.speaker.close()
+        except Exception:
+            pass
         if self.observer is not None and self._observer_started:
             try:
                 self.observer.stop()
@@ -856,6 +895,10 @@ class LiveSession:
             mapped_cache = bundle.get('mapped_cache')
             mapped_state_hash = bundle.get('mapped_state_hash')
             first_effect_t0 = bundle.get('first_effect_t0')
+        # Full-duplex voice output: an explicit no-op for speak="off".  The
+        # controller's turn epoch is the CancelEpoch captured at request start;
+        # dry-run sessions pass dry_run=True so no live backend can narrate.
+        self.speaker.begin_turn(turn_id, epoch=epoch_at_start, dry_run=not self.live, clock=clock)
         token = self.cancel_epoch.token()
         ex = self.executor
         ex.reset_turn(
@@ -935,6 +978,10 @@ class LiveSession:
             summary.commit_to_first_effect_ms = commit_to_first
             speculation_dict = summary.to_dict()
         receipt = TurnReceipt(turn_id=turn_id, utterance=utterance, mode='live' if self.live else 'dry-run', epoch=epoch_at_start, cancelled=bool(cancelled), ok=bool(ok), rev_before=rev_before, rev_after=self.ledger.rev, planner_source=source, plan=plan, nodes=node_receipts, refusals=refusals, undo_stack=list(self.undo_stack), clock=clock.to_record(), end_of_speech_to_first_effect_ms=eot_ms, partials_seen=int(partials_seen), voice=voice_meta, speculation=speculation_dict)
+        verified_t0 = time.perf_counter()
+        speech_summary = self.speaker.on_turn_complete(receipt, verified_t0=verified_t0, clock=clock)
+        if speech_summary is not None:
+            receipt.speech = speech_summary
         self.receipts.append(receipt)
         self._last_cancel_speculation = None
         return receipt
@@ -944,6 +991,10 @@ class LiveSession:
             self.seed_state()
         state = self.ledger.snapshot()
         if not chunk.final:
+            # A new utterance onset (typed or from speech_start) that arrives
+            # while the previous turn's TTS is still playing is a barge-in.
+            if self.speaker.is_speaking():
+                self.stop_speaking('barge_in')
             if self.speculator is not None:
                 uid_now = chunk.utterance_id or ''
                 if self.speculator.utterance_id is not None and self.speculator.utterance_id != uid_now and self.speculator.has_active():
@@ -976,6 +1027,8 @@ class LiveSession:
                     res['applied'] = out['applied']
             return res
         res = self.buffer.feed(chunk, state, plan_fn=self._plan_hypothesis, cancel_epoch=self.cancel_epoch, end_of_speech_t0=chunk.speech_end_t0)
+        if res.get('barge_in') or self.speaker.is_speaking():
+            self.stop_speaking('barge_in')
         uid = res.get('utterance_id') or '__utterance__'
         self.buffer.mark_in_flight(uid)
         try:
@@ -1013,6 +1066,7 @@ class LiveSession:
         return out
 
     def interrupt(self, reason: str = 'cancelled') -> int:
+        self.stop_speaking(reason)
         self.buffer.interrupt()
         epoch = self.cancel_epoch.bump()
         if self.speculator is not None:
@@ -1058,7 +1112,7 @@ class LiveSession:
         return n
 
     def status(self) -> dict:
-        return {'mode': 'live' if self.live else 'dry-run', 'rev': self.ledger.rev, 'turns': len(self.receipts), 'undo_stack': list(self.undo_stack), 'epoch': self.cancel_epoch.epoch, 'allow_destructive': self.allow_destructive, 'observer': self._observer_started, 'speculate': self.speculator.policy.mode if self.speculator is not None else 'off', 'undo_receipts': len(self.undo_receipts)}
+        return {'mode': 'live' if self.live else 'dry-run', 'rev': self.ledger.rev, 'turns': len(self.receipts), 'undo_stack': list(self.undo_stack), 'epoch': self.cancel_epoch.epoch, 'allow_destructive': self.allow_destructive, 'observer': self._observer_started, 'speculate': self.speculator.policy.mode if self.speculator is not None else 'off', 'undo_receipts': len(self.undo_receipts), 'speak': self.speaker.mode, 'speaking': self.speaker.is_speaking()}
 
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog='python -m tide.live', description='Tide live loop (dry-run by default; --live is explicit).')
@@ -1076,6 +1130,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument('--trace', default=None, help='write clock + receipt JSONL here')
     p.add_argument('--events', default=None, help='write ledger events JSONL here')
     p.add_argument('--speculate', choices=['off', 'prep', 'pre_exec'], default='off', help='streaming-partial speculation mode (dry-run stays zero-dispatch; pre_exec downgrades to prep)')
+    p.add_argument('--speak', choices=list(SPEAK_MODES), default='off', help='local neural voice output mode (default off: no audio)')
     return p
 
 def _sim_session(args) -> LiveSession:
@@ -1085,7 +1140,7 @@ def _sim_session(args) -> LiveSession:
     ledger = Ledger()
     ledger.ingest_snapshot(snap, source='sim', what='baseline', cause='external')
     engine = DriftEngine(live=False, state_fn=ledger.snapshot)
-    return LiveSession(ledger=ledger, engine=engine, live=False, allow_destructive=args.allow_destructive, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'))
+    return LiveSession(ledger=ledger, engine=engine, live=False, allow_destructive=args.allow_destructive, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'), speak=getattr(args, 'speak', 'off'))
 
 def _mac_session(args) -> LiveSession:
     from .mac import app_snapshot
@@ -1097,7 +1152,7 @@ def _mac_session(args) -> LiveSession:
         ledger.ingest_snapshot(app_snapshot(), source='poll', what='baseline', cause='external')
     state_fn = observer._take_snapshot
     engine = DriftEngine(live=bool(args.live), source=args.source, state_fn=state_fn, settle_ms=250.0)
-    session = LiveSession(ledger=ledger, engine=engine, observer=observer, live=bool(args.live), allow_destructive=args.allow_destructive, state_fn=state_fn, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'))
+    session = LiveSession(ledger=ledger, engine=engine, observer=observer, live=bool(args.live), allow_destructive=args.allow_destructive, state_fn=state_fn, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'), speak=getattr(args, 'speak', 'off'))
     if args.observe:
         session.start_observer()
     return session
@@ -1107,6 +1162,8 @@ def _turn_summary(r: TurnReceipt) -> dict:
     out = {'turn_id': r.turn_id, 'utterance': r.utterance, 'mode': r.mode, 'ok': r.ok, 'cancelled': r.cancelled, 'planner_source': r.planner_source, 'rev_before': r.rev_before, 'rev_after': r.rev_after, 'partials_seen': r.partials_seen, 'end_of_speech_to_first_effect_ms': r.end_of_speech_to_first_effect_ms, 'six_clock_ms': phases, 'total_ms': (r.clock or {}).get('summary', {}).get('total_ms'), 'refusals': r.refusals, 'nodes': [{'id': n.id, 'op': n.op, 'status': n.status, 'ok': n.ok, 'verified': n.verified, 'risk': n.risk, 'drift_calls': n.drift_calls, 'undoable': n.undoable, **({'speculated': True} if n.speculated else {})} for n in r.nodes]}
     if r.speculation is not None:
         out['speculation'] = r.speculation
+    if r.speech is not None:
+        out['speech'] = r.speech
     return out
 
 def _emit_summary(session: LiveSession, receipts: list[TurnReceipt], *, trace_lines: int | None=None, events_lines: int | None=None) -> dict:

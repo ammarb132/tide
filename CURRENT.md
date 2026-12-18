@@ -7,7 +7,129 @@
 ledger-backed DAG executor, locked `tb-parallel-v0.1`, verified `tide-d1-dag-v0`,
 the first learned DAG planner `tide-plan-v0`, the Tide ⇄ Drift engine bridge, the
 round-5 real-Chromium parallel harness / DOM observer (`tb-parallel-web-v0.1`), and
-round-6 streaming-partial speculation with verified undo receipts (`tb-speculation-v0.1`).
+round-6 streaming-partial speculation with verified undo receipts (`tb-speculation-v0.1`), and
+round-7 full-duplex local voice output (`tide.speak`, quiet by default).
+
+## Round 7 — full-duplex local neural voice output (`tide.speak`, 2026-12-18)
+
+**Hard voice policy.** No macOS built-in speech synthesis in audio output: not `/usr/bin/say`,
+`NSSpeechSynthesizer`, `AVSpeechSynthesizer`, or Drift's `MacController.speak`. Real audio
+output is local neural TTS only — **Gradium Phonon 31M** (`ptts`,
+`hf://gradium/phonon-31m-en`, true 80 ms / 24 kHz PCM frame streaming) primary and
+**Kokoro-82M** (`kokoro_mlx` preferred, `kokoro_onnx` fallback) secondary — with the
+pure-stdlib deterministic `FakeSpeechBackend` for tests/offline demo and
+`NullSpeechBackend` for quiet defaults. `auto` picks Phonon if installed, else Kokoro,
+else a clear actionable error (never a built-in fallback).
+
+**Flow:** verified `DriftLedgerExecutor` `NodeReceipt` → `on_node_complete` hook →
+`SpeechController.on_node_verified` (early 2–6-word phrase for the first verified node
+when the `CancelEpoch` still matches) → one serialized active `SpeechOutputBackend` →
+additive `TurnReceipt.speech` (omitted for `speak="off"`).  On a VAD `speech_start`
+**or** a spoken cancel phrase, `VoicePipeline` → `LiveSession.stop_speaking` /
+`interrupt` → the controller cancels the active backend, clears queued segments, and
+stamps `interrupted`, `stop_reason` and a measured `barge_in_stop_ms`.  The default is
+quiet: `SpeechPolicy.mode="off"`, no OS audio.
+
+- **Step 1 — new `src/tide/speak.py` (pure stdlib at import):** `SPEAK_MODES`
+  (`off|dry_run|fake|auto|phonon|kokoro`), frozen `SpeechPolicy` (quiet defaults,
+  `early_phrase`, `max_phrase_chars=120`, `voice=None`, `speed=1.0`,
+  `mute_when_mic_open=True`, `allow_type_payload_echo=False`, `wav_output_dir=None`),
+  `contains_sensitive_text` / `sanitize_spoken_text` (Drift PRIVATE keywords, `sk-…`,
+  `gh[pousr]_…`, `AKIA…`, `Bearer …`, JWTs, 13–19-digit cards, SSNs, numeric code/pin/otp
+  pairs, secure-field markers → `"Sensitive text omitted."` + reasons), `is_verified_node`,
+  `compose_node_phrase` / `compose_turn_phrases` (2–6-word verified phrases, refusals,
+  confirmations, errors, silent `dry_run_preview`; typed payload is `"Typed text."` and
+  never echoed by default), `SpeechSegment` (all fields incl. `verified_to_first_audio_ms`,
+  `barge_in_stop_ms`, `first_audio_timing_source`, `audio_path`), `NullSpeechBackend`,
+  threaded `FakeSpeechBackend` (`streaming_chunks=4`, `fake_first_chunk` timing,
+  `calls` / `spoken_texts` / `stop_count` / `wait_idle`), lazy **`PhononSpeechBackend`**
+  (`ptts.TTS("hf://gradium/phonon-31m-en", lang="en", quant="q8")` → `tts.stream(text,
+  voice=…)`, 80 ms PCM16 frames, stdlib `wave` when `wav_output_dir` is set else
+  `sounddevice.OutputStream`, `stop()` aborts the stream + sets the cancel event between
+  frames, `first_audio_timing_source="pcm_first_frame"`, install hint
+  `pip install ptts sounddevice`), lazy **`KokoroSpeechBackend`**
+  (`kokoro_mlx.KokoroTTS.from_pretrained().generate(...)` preferred,
+  `kokoro_onnx.Kokoro(...).create(...)` fallback, ≤60 ms chunks, `pcm_first_frame`,
+  install hint `pip install "kokoro-mlx[audio]"` or `pip install kokoro-onnx sounddevice`),
+  thread-safe `SpeechController` (`RLock`, serialized max-one-active queue, epoch check
+  before every queued segment, `begin_turn`, `on_node_verified`, `on_turn_complete`,
+  `stop_now`, `set_mic_open`, `is_speaking`, `wait_idle`, `close`), `probe()` (read-only:
+  `phonon_available`, `kokoro_mlx_available`, `kokoro_onnx_available`,
+  `sounddevice_available`, `recommended_backend`, `macos_tts_disallowed:true`,
+  `quiet_default:true`) and `python -m tide.speak --check --speak
+  {off,dry_run,fake,auto,phonon,kokoro} --voice --text --wav-dir`.
+- **Step 2 — `src/tide/live.py`:** additive `TurnReceipt.speech` (omitted when `None`);
+  `DriftLedgerExecutor(on_node_complete=…)` fires safely after the node receipt is final
+  and `response.end` is marked, before `feedback.end` (dry-run path included);
+  `LiveSession(speak="off")` builds a controller from the shared `CancelEpoch`, wires
+  early speech, calls `begin_turn(..., dry_run=not live)`, attaches the summary after
+  `on_turn_complete`, adds `stop_speaking(reason)`, stops speech in `interrupt()` /
+  `handle_chunk` barge-ins, adds `status().speak` and `status().speaking`, closes the
+  speaker in `close()`, and accepts CLI `--speak`.
+- **Step 3 — `src/tide/voice.py` + `src/tide/__init__.py`:** `process_audio` on
+  `speech_start` **unconditionally** checks/calls `session.stop_speaking("barge_in")`
+  even when `buffer.in_flight` is None (previous turn finished while TTS still playing);
+  `EndpointTelemetry` adds `speech_barge_in` + `barge_in_stop_ms` **only when TTS was
+  interrupted** (so old `voice` key-sets are unchanged); high-confidence cancel partials
+  and final cancel phrases stop speech (`cancel_phrase`); `source_kind=="live_mic"`
+  calls `speaker.set_mic_open(True)` and resets it in `finally`; `probe()` adds
+  `"tts": speak_probe()`; voice CLI `--speak` uses the new modes; lazy `tide` exports for
+  the `tide.speak` symbols (the existing `tide.FakeSpeechBackend` stays the round-4 ASR
+  input double; `tide.speak.FakeSpeechBackend` is the output double, with
+  `tide.SpeakFakeSpeechBackend` as an explicit top-level alias).
+- **Step 4 — demo / Makefile:** `examples/duplex_voice_demo.py` default = offline
+  `FakeSpeechBackend` (6 scenarios: `quiet_default`, `early_phrase`,
+  `refusal_confirmation`, `sensitive_redaction`, `unverified_guard`,
+  `barge_in_cutoff`); optional `--neural {auto,phonon,kokoro}` + `--wav-dir` + explicit
+  `--live-audio` writes headless WAV via stdlib `wave` (or plays through `sounddevice`)
+  when a neural runtime is installed and prints an honest JSON skip message otherwise.
+  `make duplex-demo` target and `.PHONY`.
+- **Step 5 — tests:** `tests/test_speak.py` **40 deterministic stdlib tests, 0 skips**
+  on stock `python3` (incl. `test_no_macos_tts_in_speak_module`, all plan-named tests,
+  and the mocked `test_phonon_and_kokoro_mocked_streaming_and_barge_in` using injected
+  fake `ptts` / `kokoro_mlx` / `kokoro_onnx` modules); `tests/test_neural_speak_contract.py`
+  adds 2 opt-in real-neural contract tests (cleanly skipped when `ptts` / Kokoro is not
+  installed).
+- **Step 6 — docs:** PROTOCOL §6.4 (`TurnReceipt.speech`) and §8.4 (full-duplex
+  invariants); V2_FULL_CONTROL Sprint 5 voice-output item checked with gaps; this file
+  and README Round 7.  **Sibling `../drift` was read-only; its 27 pre-existing dirty
+  entries were left untouched.**
+
+### Observed run of record — Round 7 (this host, 2026-12-18)
+
+| path | what actually ran | observed (varies run to run) |
+|---|---|---|
+| offline `FakeSpeechBackend` (`make duplex-demo`) | six scenarios, real controller + LiveSession/VoicePipeline over deterministic world | **6/6 PASS**, zero OS audio; early `verified_to_first_audio_ms` **2.676 ms**, first audio **121.983 ms before node 2 ended**; barge-in stop **1.265 ms**; spoken cancel `cancel_phrase` stop **1.252 ms** |
+| **stock python3 / Ghosthand probe** | `python -m tide.speak --check` | `phonon_available:false`, `kokoro_mlx_available:false`, `kokoro_onnx_available:false`, `sounddevice_available:false`, `recommended_backend:null`, `macos_tts_disallowed:true`, `quiet_default:true` |
+| **real Phonon 31M in isolated `/tmp/tide-neural-venv`** (Python 3.15.2, `ptts 0.9.0`, `sounddevice 0.5.6`, `numpy 2.5.5`) | `tests/test_neural_speak_contract.py` + `--neural phonon|auto --wav-dir` | probe `phonon_available:true`, `recommended_backend:"phonon"`; contract WAV **111,404 bytes / 55,680 frames** @24 kHz mono PCM16, `pcm_first_frame`, verified→first audio **349.196 ms**; demo `Opened Calculator.` **96,044 bytes / 48,000 frames**, **326.373 ms** (`auto` 318.277 ms); mid-stream `stop()` after first audio **12.764 ms**; Phonon weights fetched to HF cache (62 MB). **Kokoro not installed.** |
+| **mocked neural backends** (injected fake `ptts` / `kokoro_mlx` / `kokoro_onnx`) | `test_phonon_and_kokoro_mocked_streaming_and_barge_in` | chunked 80 ms / ≤60 ms PCM16 frames, `pcm_first_frame`, 24 kHz mono WAV into `TemporaryDirectory()`, mid-stream `stop()` cancellation; **no weights, no network, no speaker** |
+| tests, stock `python3` | `unittest discover` | **421 OK, skipped=17** (15 pre-existing + 2 optional neural contract); `test_speak.py` **42 OK, 0 skips** |
+| tests, Ghosthand venv + `TIDE_DRIFT_SOURCE=../drift` (+ Playwright env) | full discovery | **421 OK, skipped=2** (only the 2 optional neural contract tests) |
+| sibling drift | `git -C ../drift status --short \| wc -l` | **27** (pre-existing; unchanged) |
+
+**Simulated vs real honesty table (round 7):**
+
+| coverage | actually exercised | observed / limitation |
+|---|---|---|
+| **simulated/offline** `FakeSpeechBackend` 6-scenario demo | `make duplex-demo` | all 6 PASS; early/final phrases, refusal/confirmation, redaction, unverified guard, barge-in + cancel; timings are host `perf_counter` timers over simulated audio |
+| **deterministic stdlib** tests | `python3 -m unittest tests.test_speak -v` (stock) | 42 tests OK, 0 skips, no audible audio |
+| **mocked neural streaming** | fake `ptts` / `kokoro_mlx` / `kokoro_onnx` modules | chunked PCM, `pcm_first_frame`, headless WAV, `stop()`; **not real weights** |
+| **real neural contract** | `tests/test_neural_speak_contract.py` | stock/Ghosthand: 2 tests **skipped** (ptts / Kokoro not installed); isolated temp venv: Phonon test OK, Kokoro skipped |
+| **real Phonon 31M** | isolated `/tmp/tide-neural-venv` headless WAV contract + `--neural phonon|auto` | real 24 kHz mono PCM16 WAV + `pcm_first_frame` (numbers above); **Kokoro-82M NOT exercised** |
+| **NOT exercised / NOT claimed** | audible `--live-audio`, live microphone with TTS, Kokoro-82M | no audible result is claimed; mic permission stays gated and live-mic TTS is muted by default for echo safety (unit-tested) |
+
+```bash
+make duplex-demo
+PYTHONPATH=src python3 -m tide.speak --check
+PYTHONPATH=src python3 -m tide.speak --speak fake --text "Hello there"
+PYTHONPATH=src python3 examples/duplex_voice_demo.py --neural auto --wav-dir /tmp/tide_speak_fixtures
+PYTHONPATH=src python3 -m tide.voice --check
+PYTHONPATH=src python3 -m tide.live --sim --request "open Calculator" --speak fake
+PYTHONPATH=src python3 -m unittest tests.test_speak -v
+PYTHONPATH=src python3 -m unittest tests.test_neural_speak_contract -v
+# explicit opt-in, audible, never part of automated tests:
+# PYTHONPATH=src python3 examples/duplex_voice_demo.py --neural auto --live-audio
+```
 
 ## Round 6 — streaming-partial speculation with verified undo receipts (`tb-speculation-v0.1`, 2026-12-18)
 

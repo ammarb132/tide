@@ -475,6 +475,84 @@ Each `UndoReceipt` is a self-describing rollback record:
 `VoicePipeline` partial events include `speculation` when active; voice-cancel receipts attach
 the rollback summary (including `undo_receipts`) to `cancelled` receipts.
 
+### 6.4 Additive `speech` field on `tide.receipt.v0` (round 7)
+
+Round 7 adds `TurnReceipt.speech: dict | None = None`.  `to_dict()` includes `"speech"`
+**only when it is not `None`**, so the default `speak="off"` receipts are byte-shape
+unchanged.  A dry-run session with `speak="dry_run"` or `speak="fake"` attaches a summary
+whose segments are all silent `dry_run_preview` records (0 spoken) and never claims an
+action executed.
+
+```json
+"speech": {
+  "mode": "fake",
+  "backend": "FakeSpeechBackend",
+  "quiet_default": true,
+  "early_phrase_enabled": true,
+  "muted_reason": null,
+  "segments": [{
+    "segment_id": "seg-0001", "kind": "verified_early", "node_id": "open_calculator",
+    "text": "Opened Calculator.", "redacted": false, "redaction_reasons": [],
+    "spoken": true, "interrupted": false, "stop_reason": null,
+    "verified_t0": 39893.104938, "first_audio_t0": 39893.107614,
+    "end_t0": 39893.187932, "verified_to_first_audio_ms": 2.676,
+    "barge_in_stop_ms": null,
+    "first_audio_timing_source": "fake_first_chunk", "audio_path": null
+  }],
+  "verified_to_first_audio_ms": 2.676,
+  "barge_in_stop_ms": null,
+  "spoken_count": 1, "interrupted_count": 0,
+  "sensitive_redacted_count": 0, "unverified_blocked_count": 0
+}
+```
+
+| field | meaning |
+|---|---|
+| `mode` | resolved speech policy mode: `dry_run` \| `fake` \| `phonon` \| `kokoro` (never `off` — that omits the field; `auto` is resolved to its concrete backend) |
+| `backend` | `NullSpeechBackend` \| `FakeSpeechBackend` \| `PhononSpeechBackend` \| `KokoroSpeechBackend` |
+| `quiet_default` | always `true`: `SpeechPolicy.mode` defaults to `"off"` and opens no OS audio path |
+| `early_phrase_enabled` | `SpeechPolicy.early_phrase` (default true) |
+| `muted_reason` | `null` or `"mic_open"` when the open-mic echo guard suppressed live output |
+| `segments[]` | `SpeechSegment.to_dict()` records (fields below) |
+| `verified_to_first_audio_ms` | earliest segment with both anchors: `max(0, (first_audio_t0 − verified_t0) × 1000)`, rounded to 3 dp; `null` when no audio started |
+| `barge_in_stop_ms` | last measured `SpeechController.stop_now()` duration in ms; `null` if never interrupted |
+| `spoken_count` / `interrupted_count` | counts of `spoken:true` / `interrupted:true` segments (queued segments dropped by an interrupt are interrupted but not spoken) |
+| `sensitive_redacted_count` | segments whose phrase was replaced by `"Sensitive text omitted."` |
+| `unverified_blocked_count` | suppressed unverified/dry-run success claims (distinct node ids per turn) |
+
+Segment fields: `segment_id`, `kind` (`verified_early`, `verified_final`, `refusal`,
+`confirmation`, `error`, `dry_run_preview`, or `cli`), `node_id` (early phrases carry the
+verified node id), `text`, `redacted`, `redaction_reasons`, `spoken`, `interrupted`,
+`stop_reason` (`barge_in`, `cancel_phrase`, `mic_open`, `stale_epoch`, `dry_run`, …),
+`verified_t0`, `first_audio_t0`, `end_t0`, `verified_to_first_audio_ms`,
+`barge_in_stop_ms`, `first_audio_timing_source`, `audio_path`.
+
+**Latency honesty (`first_audio_timing_source`).**  `fake_first_chunk` is the deterministic
+`FakeSpeechBackend` timer (simulated audio, not a speaker).  `pcm_first_frame` is stamped by
+the local neural backends on the **exact first non-empty 16-bit PCM frame written to the
+output** (80 ms frames for Phonon 31M via `ptts`; ≤60 ms chunks for Kokoro-82M via
+`kokoro_mlx` / `kokoro_onnx`).  `audio_path` is set only when
+`SpeechPolicy.wav_output_dir` is given; the headless path writes 24 kHz mono PCM16 WAV
+with the stdlib `wave` module (callers use a temporary directory).
+
+**Factory.**  `SpeechPolicy.wav_output_dir` selects headless WAV output.  `auto` resolves
+to `phonon` when `ptts` is installed, else `kokoro` when `kokoro_mlx` / `kokoro_onnx` is
+installed, else raises a clear `RuntimeError` with the install hint (`pip install ptts
+sounddevice` or `pip install "kokoro-mlx[audio]"` / `pip install kokoro-onnx sounddevice`).
+macOS built-in speech synthesis is disallowed by the voice policy and is never a fallback.
+`make_speech_backend` / `build_speech_controller` keep the mapping; `probe()` is read-only
+and reports `phonon_available`, `kokoro_mlx_available`, `kokoro_onnx_available`,
+`sounddevice_available`, `recommended_backend`, `macos_tts_disallowed:true` and
+`quiet_default:true`.
+
+**Additive status/CLI.**  `LiveSession.status()` adds `"speak": <mode>` and
+`"speaking": <bool>`.  `python -m tide.live`, `python -m tide.voice` and
+`python -m tide.speak` accept `--speak {off,dry_run,fake,auto,phonon,kokoro}` (default
+`off`); `tide.speak` also accepts `--voice`, `--text` and `--wav-dir`.  `tide.speak.FakeSpeechBackend` is
+the round-7 **output** test double; the existing `tide.FakeSpeechBackend` /
+`tide.voice.FakeSpeechBackend` remains the round-4 **ASR input** test double (top-level
+`tide.SpeakFakeSpeechBackend` is an explicit alias for the former).
+
 ---
 
 ## 7. Versioning
@@ -664,3 +742,104 @@ and `commit_to_first_effect_ms = max(0.0, (first_effect_abs_t - commit_t0) × 10
 `tb-speculation-v0.1` runner reports per-policy `ttfe_p50/p90/mean`, `commit_to_first_effect_p50`,
 `ttfe_gain_ms` and `ttfe_speedup`; see `bench/speculation/README.md` for the observed run of record
 (pre_exec 16/16, TTFE gain +34.125 ms / 1.1702×, 0 destructive speculative ops).
+
+### 8.4 Full-duplex local neural voice output invariants (round 7)
+
+**Hard voice policy.**  Audio output never uses macOS built-in speech synthesis:
+no `/usr/bin/say`, `NSSpeechSynthesizer`, `AVSpeechSynthesizer`, or Drift
+`MacController.speak`.  All real output is local neural TTS: **Gradium Phonon 31M**
+(`ptts`, `hf://gradium/phonon-31m-en`, 80 ms / 24 kHz PCM frames) primary and
+**Kokoro-82M** (`kokoro_mlx` preferred, `kokoro_onnx` fallback) secondary, plus the
+deterministic stdlib `FakeSpeechBackend` (tests / offline demo) and
+`NullSpeechBackend` (quiet default).  `auto` = Phonon if installed, else Kokoro, else
+a clear `RuntimeError` with the install hint — never a built-in fallback.
+
+**Module / default.**  `tide.speak` is pure stdlib at import time (no numpy, sounddevice
+or neural runtime at import; `ptts` / `kokoro_mlx` / `kokoro_onnx` / `sounddevice` are
+lazy imports inside backend methods only).  `SpeechPolicy` defaults to `mode="off"`,
+`early_phrase=True`, `max_phrase_chars=120`, `voice=None`, `speed=1.0`,
+`mute_when_mic_open=True`, `allow_type_payload_echo=False`, `wav_output_dir=None`.
+`LiveSession()` therefore constructs a `SpeechController` with `NullSpeechBackend`, and
+`TurnReceipt.speech` is `None` / omitted.  `fake` is an offline, non-audible threaded
+timer double (`first_audio_timing_source:"fake_first_chunk"`).  `make duplex-demo` is
+offline and quiet.
+
+- **Verified claims only.**  `is_verified_node(receipt)` requires a status of
+  `ok` / `verified` / `succeeded`, `ok` not false, `verified` not false, not a dry-run
+  status, and not speculative-unverified.  `compose_node_phrase` returns
+  `(None, "unverified_blocked", …)` for everything else; failed, skipped, dry-run and
+  unverified nodes are never narrated as done.  `unverified_blocked_count` records the
+  suppressed claims.  A turn with no verified node emits only
+  `"Could not verify that action."` (`kind:"error"`).
+- **Dry-run silence.**  `LiveSession(live=False)` calls `begin_turn(..., dry_run=True)`
+  and `policy.mode=="dry_run"` is also preview-only: `dry_run_preview` segments are
+  `spoken:false`, no backend call is made, and `unverified_blocked_count ≥ 1` when a
+  live success claim would otherwise have been composed.  A dry-run controller also
+  forces preview-only composition even if handed a `mode="live"` receipt, so a live
+  neural backend can never narrate during dry-run.
+- **Early verified phrasing.**  `DriftLedgerExecutor(on_node_complete=…)` fires the
+  callback after the `NodeReceipt` is final and `response.end` is marked (before
+  `feedback.end`; guarded so speech errors never break execution).  For the first
+  verified non-dry node and a matching `CancelEpoch`, `SpeechController.on_node_verified`
+  emits one short `verified_early` phrase (2–6 words) before the rest of the DAG
+  finishes.  A single-node turn that already spoke early emits no duplicate
+  `verified_final`; additional verified nodes add one concise final phrase.  With
+  `early_phrase=False` all verified phrases wait for `on_turn_complete`.
+- **Serialized queue + epoch check.**  `SpeechController` uses one `threading.RLock`,
+  one serialized queue and at most one active utterance.  Before every queued segment
+  (and at enqueue time) it compares `cancel_epoch.epoch` with the turn epoch; stale
+  segments become `stop_reason:"stale_epoch"` and are never spoken.  `interrupt()`
+  (and `VoicePipeline` speech-start / cancel) stop the active backend immediately,
+  clear queued segments, stamp `interrupted:true`, `stop_reason`, and a measured
+  `barge_in_stop_ms`.
+- **Sensitive text + typed payload.**  Every composed phrase (app/target names,
+  error/refusal/confirmation text included) runs through `sanitize_spoken_text`.
+  Drift PRIVATE keywords, `sk-…`, `gh[pousr]_…`, `AKIA…`, `Bearer …`, JWTs,
+  13–19-digit payment-card runs, SSNs, numeric code/pin/otp pairs and secure-field
+  markers replace the whole phrase with `"Sensitive text omitted."`, `redacted:true`
+  and `redaction_reasons`.  A `type`/`type_text`/`set_value` phrase is `"Typed text."`
+  by default and never includes the payload; even the explicit
+  `allow_type_payload_echo=True` opt-in still passes through the sanitizer.
+- **Barge-in after the turn finished.**  `VoicePipeline.process_audio` on VAD
+  `speech_start` always checks and calls `session.stop_speaking("barge_in")` — not
+  gated on `buffer.in_flight` — because TTS from a completed turn may still be
+  playing.  When speech was actually interrupted the new `EndpointTelemetry` carries
+  additive `speech_barge_in:true` and `barge_in_stop_ms`; those keys are omitted from
+  `voice` when no speech was interrupted (older byte-shapes preserved).
+  High-confidence cancel partials and final cancel phrases call
+  `stop_speaking("cancel_phrase")`; a cancelled turn never emits a final success claim.
+- **Open-mic echo safety.**  `VoicePipeline` with `source_kind=="live_mic"` calls
+  `speaker.set_mic_open(True)` for the streaming window and resets it in `finally`.
+  With `mute_when_mic_open=True` (default) live output is suppressed
+  (`muted_reason:"mic_open"`, `spoken_count:0`); an open mic that starts mid-speech
+  stops it.  This mirrors Drift's `LocalActions.speak = pass` echo rule.  Live
+  microphone permission remains gated by the round-4 checks and was **not** exercised
+  in an audible run.
+- **Honest timing + headless WAV.**  `FakeSpeechBackend` records real
+  `time.perf_counter()` timers but simulates audio
+  (`first_audio_timing_source:"fake_first_chunk"`).  Both neural backends stamp
+  `first_audio_t0` on the **exact first non-empty 16-bit PCM frame written**
+  (`first_audio_timing_source:"pcm_first_frame"`).  `wav_output_dir` selects a
+  stdlib `wave` writer (24 kHz mono PCM16) instead of `sounddevice` speakers; the
+  optional demo writes only under `/tmp/tide_speak_fixtures` or a caller temp dir.
+  `stop()` sets the cancel event and aborts the active `OutputStream`; the Phonon
+  streaming loop checks cancellation between 80 ms frames, Kokoro between ≤60 ms
+  chunks.  The backends raise a clear `RuntimeError` with the install hint when the
+  runtime is missing; `probe()` is read-only and reports
+  `phonon_available` / `kokoro_mlx_available` / `kokoro_onnx_available` /
+  `sounddevice_available` / `recommended_backend` / `macos_tts_disallowed:true` /
+  `quiet_default:true`.
+- **Local evidence ceiling (honest).**  On stock `python3` and the Ghosthand venv the
+  neural runtimes are not installed (`--check`: all `*_available` false,
+  `recommended_backend:null`), so the optional `tests/test_neural_speak_contract.py`
+  skips there.  In an **isolated temp venv** (`/tmp/tide-neural-venv`, Python 3.15.2,
+  `ptts 0.9.0`, `sounddevice 0.5.6`, `numpy 2.5.5`) real Phonon 31M headless WAV DID
+  run: contract 111,404 bytes / 55,680 frames at 24 kHz mono PCM16 with
+  `pcm_first_frame` and 349.196 ms verified→first audio; demo 96,044 bytes / 48,000
+  frames and 326.373 ms; mid-stream `stop()` after first audio 12.764 ms.  Phonon
+  weights (62 MB) were fetched to the HF cache.  **Kokoro-82M was not installed or
+  run**, and no audible `--live-audio`/live-mic speech was exercised.  Mocked unit
+  tests inject fake `ptts` / `kokoro_mlx` / `kokoro_onnx` modules to verify chunked
+  PCM streaming, `pcm_first_frame` timestamping, headless WAV writing and mid-stream
+  stop.  See `CURRENT.md` / `README.md` Round 7 for the observed numbers and the
+  explicit list of what was not exercised.

@@ -69,9 +69,6 @@ the Ghosthand venv (``~/Library/Application Support/Ghosthand/.venv``).
   ``~/Library/Application Support/Ghosthand/models/hub/...``.  Ghosthand's
   ``start.py`` sets ``HF_HOME`` to that ``models`` directory; when ``HF_HOME``
   is unset Tide defaults it to the same home-relative directory if it exists.
-* ``/usr/bin/say`` and ``/usr/bin/afconvert`` exist.  Local fixture synthesis:
-  ``say -o x.aiff "text"`` then ``afconvert -f WAVE -d LEI16@16000 -c 1 x.aiff
-  x.wav`` — no network, no committed WAV binaries.
 * Observed at discovery: ``mic_permission = not_determined``, two input devices
   (sounddevice), zero microphone capture performed.
 """
@@ -84,7 +81,6 @@ import math
 import os
 import queue
 import re
-import shutil
 import struct
 import sys
 import threading
@@ -99,6 +95,8 @@ from .live import LiveSession, TurnReceipt
 from .protocol import validate_plan_dict
 from .stream import StreamIntentBuffer, TranscriptChunk
 from .timeline import Clock
+from .speak import SPEAK_MODES as _SPEAK_MODES
+from .speak import probe as _speak_probe
 
 __all__ = [
     "DEFAULT_SAMPLE_RATE",
@@ -188,6 +186,9 @@ class EndpointTelemetry:
     stable_partials: int = 0
     barge_in: bool = False
     cancelled_by_voice: bool = False
+    # Additive (round 7): only serialized when voice actually interrupted TTS.
+    speech_barge_in: bool = False
+    barge_in_stop_ms: float | None = None
 
     def to_dict(self) -> dict:
         out: dict = {}
@@ -212,6 +213,11 @@ class EndpointTelemetry:
                 out[name] = int(value)
             else:
                 out[name] = round(float(value), 3)
+        if self.speech_barge_in or self.barge_in_stop_ms is not None:
+            out["speech_barge_in"] = bool(self.speech_barge_in)
+            out["barge_in_stop_ms"] = (
+                None if self.barge_in_stop_ms is None else round(float(self.barge_in_stop_ms), 3)
+            )
         return out
 
 
@@ -1088,11 +1094,18 @@ class VoicePipeline:
             chunk = replace(chunk, utterance_id=uid)
         telemetry.partials_emitted += 1
 
+        speaker = getattr(self.session, "speaker", None)
+        speaking_now = bool(speaker.is_speaking()) if speaker is not None else False
         if (
             is_cancel_utterance(chunk.text)
             and float(chunk.conf) >= 0.85
-            and self.session.buffer.in_flight is not None
+            and (self.session.buffer.in_flight is not None or speaking_now)
         ):
+            cancel_stop_ms = None
+            if speaking_now:
+                cancel_stop_ms = self.session.stop_speaking("cancel_phrase")
+                telemetry.speech_barge_in = True
+                telemetry.barge_in_stop_ms = round(float(cancel_stop_ms), 3)
             self.session.interrupt()
             telemetry.cancelled_by_voice = True
             cancel_event = {
@@ -1102,6 +1115,8 @@ class VoicePipeline:
                 "conf": float(chunk.conf),
                 "epoch": self.session.cancel_epoch.epoch,
                 "dispatch": 0,
+                "stop_reason": "cancel_phrase" if speaking_now else None,
+                "barge_in_stop_ms": None if cancel_stop_ms is None else round(float(cancel_stop_ms), 3),
             }
             last = getattr(self.session, "_last_cancel_speculation", None)
             if last is not None:
@@ -1242,6 +1257,12 @@ class VoicePipeline:
         if is_cancel_utterance(final.text):
             partials_seen = self.session.buffer.partials_seen(uid)
             epoch_before = self.session.cancel_epoch.epoch
+            speaker = getattr(self.session, "speaker", None)
+            cancel_stop_ms = None
+            if speaker is not None and speaker.is_speaking():
+                cancel_stop_ms = self.session.stop_speaking("cancel_phrase")
+                telemetry.speech_barge_in = True
+                telemetry.barge_in_stop_ms = round(float(cancel_stop_ms), 3)
             self.session.interrupt()
             telemetry.cancelled_by_voice = True
             self._emit(
@@ -1251,6 +1272,8 @@ class VoicePipeline:
                     "text": final.text,
                     "epoch_before": epoch_before,
                     "epoch_after": self.session.cancel_epoch.epoch,
+                    "stop_reason": "cancel_phrase" if cancel_stop_ms is not None else None,
+                    "barge_in_stop_ms": None if cancel_stop_ms is None else round(float(cancel_stop_ms), 3),
                 }
             )
             receipt = self._cancel_receipt(
@@ -1290,88 +1313,122 @@ class VoicePipeline:
     def process_audio(self, audio_iter, *, stop_event: threading.Event | None = None) -> list[TurnReceipt]:
         receipts: list[TurnReceipt] = []
         current: dict | None = None
-        for chunk in audio_iter:
-            if stop_event is not None and stop_event.is_set():
-                break
-            events = self.endpointer.feed(chunk)
-            endpoint_ev: dict | None = None
-            for ev in events:
-                kind = ev.get("type")
-                if kind == "speech_start":
-                    barge = False
-                    try:
-                        barge = bool(self.session.buffer.on_speech_start(self.session.cancel_epoch))
-                    except Exception:
+        speaker = getattr(self.session, "speaker", None)
+        live_mic = self.source_kind == "live_mic"
+        if live_mic and speaker is not None:
+            # Open-mic echo safety: the live speaker is muted while the real
+            # microphone is streaming (reset in the finally below).
+            try:
+                speaker.set_mic_open(True)
+            except Exception:
+                pass
+        try:
+            for chunk in audio_iter:
+                if stop_event is not None and stop_event.is_set():
+                    break
+                events = self.endpointer.feed(chunk)
+                endpoint_ev: dict | None = None
+                for ev in events:
+                    kind = ev.get("type")
+                    if kind == "speech_start":
                         barge = False
-                    spec_active = bool(
-                        getattr(self.session, "speculator", None) is not None
-                        and self.session.speculator.has_active()
-                    )
-                    if spec_active:
-                        # New speech rolls back uncommitted speculation before
-                        # this utterance can add more speculative work.
-                        self.session.interrupt(reason="barge_in")
-                    self._utterance_seq += 1
-                    uid = f"voice-{self._utterance_seq:04d}"
-                    telemetry = EndpointTelemetry(source_kind=self.source_kind, speech_start_t0=ev.get("t0"))
-                    telemetry.barge_in = barge
-                    current = {"uid": uid, "telemetry": telemetry}
+                        try:
+                            barge = bool(self.session.buffer.on_speech_start(self.session.cancel_epoch))
+                        except Exception:
+                            barge = False
+                        spec_active = bool(
+                            getattr(self.session, "speculator", None) is not None
+                            and self.session.speculator.has_active()
+                        )
+                        # Round 7 full duplex: TTS from the previous turn may
+                        # still be playing *after* execution finished, when
+                        # buffer.in_flight is already None.  Speech onset is
+                        # always a barge-in for audio, so check and stop
+                        # unconditionally (never gated on in_flight).
+                        speech_barge = bool(speaker.is_speaking()) if speaker is not None else False
+                        barge_stop_ms = None
+                        if speaker is not None or hasattr(self.session, "stop_speaking"):
+                            try:
+                                stop_ms = self.session.stop_speaking("barge_in")
+                            except Exception:
+                                stop_ms = 0.0
+                            if speech_barge:
+                                barge_stop_ms = round(float(stop_ms or 0.0), 3)
+                        if spec_active:
+                            # New speech rolls back uncommitted speculation before
+                            # this utterance can add more speculative work.
+                            self.session.interrupt(reason="barge_in")
+                        self._utterance_seq += 1
+                        uid = f"voice-{self._utterance_seq:04d}"
+                        telemetry = EndpointTelemetry(source_kind=self.source_kind, speech_start_t0=ev.get("t0"))
+                        telemetry.barge_in = barge
+                        telemetry.speech_barge_in = speech_barge
+                        telemetry.barge_in_stop_ms = barge_stop_ms
+                        current = {"uid": uid, "telemetry": telemetry}
+                        try:
+                            self.backend.reset()
+                        except Exception:
+                            pass
+                        self._emit(
+                            {
+                                "type": "speech_start",
+                                "utterance_id": uid,
+                                "t0": ev.get("t0"),
+                                "t_ms": ev.get("t_ms"),
+                                "barge_in": barge,
+                                "speech_barge_in": speech_barge,
+                                "barge_in_stop_ms": barge_stop_ms,
+                            }
+                        )
+                    elif kind == "dropped":
+                        self._emit(
+                            {
+                                "type": "dropped",
+                                "reason": ev.get("reason"),
+                                "speech_ms": ev.get("speech_ms"),
+                            }
+                        )
+                        current = None
+                    elif kind == "endpoint":
+                        endpoint_ev = ev
+
+                if self.endpointer.state == self.endpointer.SPEAKING and current is not None:
                     try:
-                        self.backend.reset()
-                    except Exception:
-                        pass
-                    self._emit(
-                        {
-                            "type": "speech_start",
-                            "utterance_id": uid,
-                            "t0": ev.get("t0"),
-                            "t_ms": ev.get("t_ms"),
-                            "barge_in": barge,
-                        }
-                    )
-                elif kind == "dropped":
-                    self._emit(
-                        {
-                            "type": "dropped",
-                            "reason": ev.get("reason"),
-                            "speech_ms": ev.get("speech_ms"),
-                        }
-                    )
-                    current = None
-                elif kind == "endpoint":
-                    endpoint_ev = ev
+                        partials = self.backend.feed(chunk) or []
+                    except Exception as e:
+                        self._emit({"type": "backend_error", "error": f"{type(e).__name__}: {e}"})
+                        partials = []
+                    for partial in partials:
+                        self._handle_partial(partial, current)
 
-            if self.endpointer.state == self.endpointer.SPEAKING and current is not None:
-                try:
-                    partials = self.backend.feed(chunk) or []
-                except Exception as e:
-                    self._emit({"type": "backend_error", "error": f"{type(e).__name__}: {e}"})
-                    partials = []
-                for partial in partials:
-                    self._handle_partial(partial, current)
-
-            if endpoint_ev is not None:
-                receipt = self._finish_utterance(endpoint_ev, current)
-                if receipt is not None:
-                    receipts.append(receipt)
-                current = None
-
-        if stop_event is None or not stop_event.is_set():
-            for ev in self.endpointer.flush():
-                if ev.get("type") == "endpoint":
-                    receipt = self._finish_utterance(ev, current)
+                if endpoint_ev is not None:
+                    receipt = self._finish_utterance(endpoint_ev, current)
                     if receipt is not None:
                         receipts.append(receipt)
                     current = None
-                elif ev.get("type") == "dropped":
-                    self._emit(
-                        {
-                            "type": "dropped",
-                            "reason": ev.get("reason"),
-                            "speech_ms": ev.get("speech_ms"),
-                        }
-                    )
-                    current = None
+
+            if stop_event is None or not stop_event.is_set():
+                for ev in self.endpointer.flush():
+                    if ev.get("type") == "endpoint":
+                        receipt = self._finish_utterance(ev, current)
+                        if receipt is not None:
+                            receipts.append(receipt)
+                        current = None
+                    elif ev.get("type") == "dropped":
+                        self._emit(
+                            {
+                                "type": "dropped",
+                                "reason": ev.get("reason"),
+                                "speech_ms": ev.get("speech_ms"),
+                            }
+                        )
+                        current = None
+        finally:
+            if live_mic and speaker is not None:
+                try:
+                    speaker.set_mic_open(False)
+                except Exception:
+                    pass
 
         self.receipts.extend(receipts)
         return receipts
@@ -1415,7 +1472,6 @@ _SPEECH_CONTRACT = {
     "microphone": "desktop.voice.Microphone: sounddevice RawInputStream(samplerate=16000, channels=1, blocksize=320, dtype='int16'); its callback copies PCM only",
     "warmup": "desktop.voice.warmup(bits=8) loads/quantises the model and decodes one second of silence",
     "model_snapshot": "HF_HOME/hub/models--mlx-community--whisper-base.en-mlx/snapshots/<rev>/weights.npz",
-    "mac_tools": "/usr/bin/say -o x.aiff 'text'; /usr/bin/afconvert -f WAVE -d LEI16@16000 -c 1 x.aiff x.wav",
 }
 
 _AUDIO_PACKAGES = (
@@ -1451,11 +1507,11 @@ def probe(source: str | Path | None = None) -> dict:
         "speech_functions": [],
         "speech_contract": dict(_SPEECH_CONTRACT),
         "audio_packages": {name: _package_available(name) for name in _AUDIO_PACKAGES},
-        "mac_tools": {"say": shutil.which("say"), "afconvert": shutil.which("afconvert")},
         "mic_permission": mic_permission(),
         "input_devices": 0,
         "input_devices_available": False,
         "mic_captured": False,
+        "tts": _speak_probe(),
     }
     names = _input_device_names()
     info["input_devices"] = len(names)
@@ -1532,6 +1588,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default="off",
         help="streaming-partial speculation mode (dry-run stays zero-dispatch; pre_exec downgrades to prep)",
     )
+    p.add_argument(
+        "--speak",
+        choices=list(_SPEAK_MODES),
+        default="off",
+        help="local neural voice output mode (default off: no audio)",
+    )
     return p
 
 
@@ -1572,6 +1634,7 @@ def _session_for(args) -> LiveSession:
         source=args.source,
         observe=False,
         speculate=getattr(args, "speculate", "off"),
+        speak=getattr(args, "speak", "off"),
     )
     if args.mac:
         return _mac_session(ns)
@@ -1614,6 +1677,8 @@ def _receipt_summary(r: TurnReceipt) -> dict:
     }
     if r.speculation is not None:
         out["speculation"] = r.speculation
+    if getattr(r, "speech", None) is not None:
+        out["speech"] = r.speech
     return out
 
 

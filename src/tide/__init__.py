@@ -105,6 +105,29 @@ def __getattr__(name: str):
         from . import speculate
 
         return getattr(speculate, name)
+    if name in (
+        "SPEAK_MODES",
+        "SpeechPolicy",
+        "SpeechSegment",
+        "SpeechController",
+        "NullSpeechBackend",
+        "PhononSpeechBackend",
+        "KokoroSpeechBackend",
+        "sanitize_spoken_text",
+        "contains_sensitive_text",
+        "compose_node_phrase",
+        "compose_turn_phrases",
+    ):
+        from . import speak
+
+        return getattr(speak, name)
+    if name == "SpeakFakeSpeechBackend":
+        # ``tide.FakeSpeechBackend`` (and tide.voice.FakeSpeechBackend) is the
+        # round-4 ASR input test double.  The round-7 speech-output test double
+        # is available as tide.speak.FakeSpeechBackend and this explicit alias.
+        from . import speak
+
+        return speak.FakeSpeechBackend
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
@@ -179,5 +202,17 @@ __all__ = [
     "classify_node_speculation",
     "compute_inverse_action",
     "MultiAppTransport",
+    "SPEAK_MODES",
+    "SpeechPolicy",
+    "SpeechSegment",
+    "SpeechController",
+    "NullSpeechBackend",
+    "PhononSpeechBackend",
+    "KokoroSpeechBackend",
+    "SpeakFakeSpeechBackend",
+    "sanitize_spoken_text",
+    "contains_sensitive_text",
+    "compose_node_phrase",
+    "compose_turn_phrases",
     "__version__",
 ]
