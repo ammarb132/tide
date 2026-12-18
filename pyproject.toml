@@ -21,3 +21,6 @@ tide = ["py.typed"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[project.optional-dependencies]
+gate = ["numpy>=2"]

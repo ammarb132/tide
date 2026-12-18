@@ -1,0 +1,103 @@
+{
+  "model": "tide-gate-v0",
+  "features": "instruction tokens + state context tokens",
+  "train": {
+    "n": 80,
+    "correct": 80,
+    "acc": 1.0
+  },
+  "val": {
+    "n": 22,
+    "correct": 21,
+    "acc": 0.9545
+  },
+  "val_closed_loop": {
+    "n": 14,
+    "success": 14,
+    "success_pct": 100.0,
+    "rows": [
+      {
+        "task_id": "gen.open_app.notes.4",
+        "success": true,
+        "steps": 1
+      },
+      {
+        "task_id": "gen.open_app.browser.0",
+        "success": true,
+        "steps": 1
+      },
+      {
+        "task_id": "gen.nav.pricing.0",
+        "success": true,
+        "steps": 1
+      },
+      {
+        "task_id": "gen.type_note.0.2",
+        "success": true,
+        "steps": 1
+      },
+      {
+        "task_id": "gen.type_note.1.2",
+        "success": true,
+        "steps": 2
+      },
+      {
+        "task_id": "gen.type_note.3.0",
+        "success": true,
+        "steps": 2
+      },
+      {
+        "task_id": "gen.type_note.3.3",
+        "success": true,
+        "steps": 1
+      },
+      {
+        "task_id": "gen.type_note.4.2",
+        "success": true,
+        "steps": 1
+      },
+      {
+        "task_id": "gen.scroll.home.1",
+        "success": true,
+        "steps": 1
+      },
+      {
+        "task_id": "gen.window.fill.0",
+        "success": true,
+        "steps": 1
+      },
+      {
+        "task_id": "gen.search.0.0",
+        "success": true,
+        "steps": 3
+      },
+      {
+        "task_id": "gen.search.1.1",
+        "success": true,
+        "steps": 3
+      },
+      {
+        "task_id": "gen.search.3.2",
+        "success": true,
+        "steps": 3
+      },
+      {
+        "task_id": "gen.ask.0",
+        "success": true,
+        "steps": 1
+      }
+    ]
+  },
+  "ablation_instruction_only": {
+    "train": {
+      "n": 80,
+      "correct": 54,
+      "acc": 0.675
+    },
+    "val": {
+      "n": 22,
+      "correct": 10,
+      "acc": 0.4545
+    }
+  }
+}

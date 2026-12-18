@@ -64,6 +64,8 @@ It needs only the Python standard library. No API keys, no network, no screensho
 | `src/tide/generate.py` | deterministic D0 task + example generator (templates → verified plans) |
 | `src/tide/mac.py` | **read-only** macOS AX snapshot → `tide.state.v0` (P2 seed; never sends input) |
 | `data/d0/` | **tide-d0** dataset card + 68 tasks / 102 examples (synthetic, seed 0) |
+| `src/tide/gate.py` | **tide-gate-v0**: the first learned baseline (state-aware bag-of-words softmax) |
+| `models/tide-gate-v0/` | weights (11 KB), metrics, model card |
 | `tests/` | protocol, simulator, runner, generator, ... tests — stdlib `unittest` only |
 | `examples/demo.py` | runs the seed suite and prints a trace |
 
@@ -82,6 +84,20 @@ python3 bench/web/summarize.py               # scores with the task predicates
 Current result: **30/30 tasks, 45/45 verified steps for the scripted demo_plan**; zero policy 0/30 — that only
 proves the harness, protocol and verifier work end to end. **It is not a model result.**
 The real baseline (prompt-only model / zero / heuristic) and the locked 30-task suite are next.
+
+### First learned model: tide-gate-v0
+
+A 97×23 linear softmax over instruction words + **state context tokens** (app, URL tail, focus,
+last op, element ids/labels). Trained on D0's 80 train examples with numpy.
+
+| metric | value |
+|---|---|
+| val examples (22) | **21/22 = 95.45%** |
+| same model, **instruction only** (no state) | 10/22 = 45.45% |
+| closed-loop val tasks (gate acts, state updates) | **14/14** |
+
+This is a pipeline smoke-test on a tiny synthetic set — not a real benchmark claim.
+The point: state context is what turns 45% into 95%. See `models/tide-gate-v0/MODEL_CARD.md`.
 
 ### Read-only macOS state (P2 seed)
 
