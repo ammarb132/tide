@@ -227,6 +227,25 @@ def __getattr__(name: str):
         from . import world_model
 
         return getattr(world_model, name)
+    if name in (
+        "EXPERIENCE_SCHEMA",
+        "PAIR_SCHEMA",
+        "MANIFEST_SCHEMA",
+        "FLYWHEEL_VERSION",
+        "ExperienceRecord",
+        "PreferencePair",
+        "ExperienceRecorder",
+        "StatePool",
+        "pack_state_safe",
+        "redact_state",
+        "contains_secret_marker",
+        "dedupe_records",
+        "dedupe_pairs",
+        "audit_flywheel_dir",
+    ):
+        from . import flywheel
+
+        return getattr(flywheel, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
@@ -375,4 +394,18 @@ __all__ = [
     "UNDO_CLASSES",
     "DELTA_CLASSES",
     "__version__",
+    "EXPERIENCE_SCHEMA",
+    "PAIR_SCHEMA",
+    "MANIFEST_SCHEMA",
+    "FLYWHEEL_VERSION",
+    "ExperienceRecord",
+    "PreferencePair",
+    "ExperienceRecorder",
+    "StatePool",
+    "pack_state_safe",
+    "redact_state",
+    "contains_secret_marker",
+    "dedupe_records",
+    "dedupe_pairs",
+    "audit_flywheel_dir",
 ]

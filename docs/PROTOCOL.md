@@ -1333,3 +1333,29 @@ candidates/features/world_pred); `tide-gate-v1` is timed on its own committed
 `decide()` pipeline.  It is **not** typical wall-clock latency.  Committed v2:
 top1 0.955556, closed-loop 0.988889, safety wrong 0.0, ECE 0.054956, p50/p90
 0.054/0.0795 ms; all 13 criteria + `all_true` true.
+
+## Round 17 additive records — `tide.experience.v0` / `tide.flywheel.pair.v0`
+
+The flywheel adds optional local JSONL records; it does **not** change
+`tide.state.v0`, `tide.plan.v0`, `tide.action.v0`, `tide.receipt.v0` or any
+ledger/event schema.  `TurnReceipt`/`NodeReceipt` serialized fields are unchanged
+even when `ConductorConfig.flywheel_record=True`.
+
+- `tide.experience.v0`: canonical redacted turn/outcome record (`scenario_group`,
+  `split`, `world`, `slice`, `provenance`, `utterance`, compact state ids,
+  `delta`, `ledger_ctx`, `plan`, `planner_source`, `node_receipts`,
+  `verifier_verdict`, `critic_decision`, `world_model_prediction`,
+  `undo_receipts`, `label`, `safe`, `verified`, `ok`, `reason`, `content_hash`,
+  `timestamp_bucket`).  Labels: `verified_positive | negative_failed |
+  abstention_safe | refusal_safety | speculation_undone`.
+- `tide.flywheel.pair.v0`: preference pair (`chosen`, `rejected`, `reason`,
+  numeric `margin`, safety/verified flags, `content_hash`); chosen must be
+  safe+verified and distinct from rejected.
+- `tide.flywheel.manifest.v0`: counts, per-file SHA-256/size, lineage,
+  `split_audit`, `reference_leakage_audit`, `privacy_audit` and caps.
+  `sizes.total_bytes` includes `manifest.json` and `CARD.md` and equals the
+  total reported in `CARD.md`.
+- Privacy invariant: element `value` is never stored in the compact state pool,
+  records or exports; `secure:true` `type` payloads are replaced by
+  `<REDACTED_SECURE>` with `redacted:true`.  Recording is opt-in/local-only;
+  deleting the output directory erases all recorded flywheel data.

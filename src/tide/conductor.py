@@ -166,6 +166,9 @@ class ConductorConfig:
     critic_model: str | None = None
     world_model: str = "off"
     world_model_path: str | None = None
+    # Round 17 additive: opt-in verified-experience flywheel capture (default off)
+    flywheel_record: bool = False
+    flywheel_dir: str | None = None
     profile: str | None = None
 
     def __getitem__(self, key: str) -> Any:
@@ -212,6 +215,14 @@ class ConductorConfig:
             raise ValueError("gate_fastpath_min_conf must be in [0, 1]")
         object.__setattr__(self, "speak", _norm_speak(self.speak))
         object.__setattr__(self, "gate_fastpath_min_conf", conf)
+        fw_record = bool(self.flywheel_record)
+        object.__setattr__(self, "flywheel_record", fw_record)
+        if self.flywheel_dir is not None:
+            if not isinstance(self.flywheel_dir, (str, os.PathLike)):
+                raise ValueError("flywheel_dir must be a path string or None")
+            object.__setattr__(self, "flywheel_dir", os.fspath(self.flywheel_dir))
+        if fw_record and (not isinstance(self.flywheel_dir, str) or not self.flywheel_dir.strip()):
+            raise ValueError("flywheel_record=True requires a non-empty flywheel_dir")
 
 
 _PROFILE_SPECS: dict[str, dict[str, Any]] = {
@@ -1276,7 +1287,8 @@ class TideConductor(_LiveSessionBase):
                  max_parallel: int | None = None,
                  browser_transport: Any = None,
                  stream_intent: Any = None,
-                 world_model: Any = None):
+                 world_model: Any = None,
+                 flywheel_recorder: Any = None):
         cfg = config if config is not None else profile_config(DEFAULT_PROFILE)
         if not isinstance(cfg, ConductorConfig):
             raise TypeError("config must be a ConductorConfig")
@@ -1506,6 +1518,62 @@ class TideConductor(_LiveSessionBase):
         if self.speculator is not None and world_model_obj is not None:
             self.speculator._world_model = world_model_obj
             self.speculator._world_model_gate = bool(cfg.world_model == "lookahead")
+        # Round 17 additive: opt-in flywheel recorder (default off, no receipt change).
+        self._flywheel_recorder: Any = None
+        if flywheel_recorder is not None:
+            self._flywheel_recorder = flywheel_recorder
+        elif cfg.flywheel_record:
+            from .flywheel import ExperienceRecorder
+
+            self._flywheel_recorder = ExperienceRecorder(
+                cfg.flywheel_dir,
+                enabled=True,
+                provenance=("live_conductor" if self.world_kind == "mac" else "sim_conductor"),
+            )
+
+    # -- additive flywheel capture helpers (zero effect when not recording) --
+    def _flywheel_active(self) -> bool:
+        rec = getattr(self, "_flywheel_recorder", None)
+        return rec is not None and bool(getattr(rec, "enabled", True))
+
+    def _flywheel_before(self) -> tuple[Any, int, dict] | None:
+        if not self._flywheel_active():
+            return None
+        try:
+            snap = self.ledger.snapshot()
+            rev = self.ledger.rev
+            ctx = ledger_context_from_ledger(self.ledger, window=3).to_dict()
+            return (snap, rev, ctx)
+        except Exception:
+            return None
+
+    def _flywheel_record(self, receipt: Any, captured: Any) -> None:
+        if not self._flywheel_active() or captured is None:
+            return
+        try:
+            before_raw, before_rev, ctx_before = captured
+            after_raw = self.ledger.snapshot()
+            try:
+                delta = self.ledger.delta(before_rev)
+            except Exception:
+                delta = {}
+            world_name = {"sim": "TideSim", "multiapp": "MultiAppWorld",
+                          "browser": "BrowserWorld", "mac": "MultiAppWorld"}.get(
+                getattr(self, "world_kind", "multiapp"), "MultiAppWorld")
+            rec = self._flywheel_recorder
+            rec.record_turn(
+                receipt,
+                before_state=before_raw,
+                after_state=after_raw,
+                delta=delta,
+                ledger_ctx=ctx_before,
+                undo_receipts=None,
+                world=world_name,
+                slice_name=None,
+            )
+        except Exception:
+            # capture must never break execution
+            pass
 
     # -- cascade planning hooks used by StreamIntentBuffer/Speculator -----
     def _cascade_decide(self, text: str, state: dict, *, rev: int | None = None,
@@ -1581,6 +1649,7 @@ class TideConductor(_LiveSessionBase):
                        plan: dict | None = None, cascade: dict | None = None,
                        risk: str | None = None,
                        critic: dict | None = None) -> TurnReceipt:
+        fw_captured = self._flywheel_before()
         clock.mark("planning.start")
         clock.mark("planning.end", source=planner_source)
         for name in ("observation", "transport", "inference", "dispatch", "response"):
@@ -1617,6 +1686,7 @@ class TideConductor(_LiveSessionBase):
         except Exception:
             pass
         self.receipts.append(receipt)
+        self._flywheel_record(receipt, fw_captured)
         return receipt
 
     def _looks_like_snapshot(self, d: Any) -> bool:
@@ -1786,6 +1856,7 @@ class TideConductor(_LiveSessionBase):
                       planning_marked: bool = False,
                       cascade_extra: dict | None = None,
                       critic_meta: dict | None = None) -> TurnReceipt:
+        fw_captured = self._flywheel_before()
         commit_t0 = time.perf_counter()
         errs = validate_plan_dict(plan)
         if errs:
@@ -1933,6 +2004,7 @@ class TideConductor(_LiveSessionBase):
             receipt.speech = speech_summary
         self.receipts.append(receipt)
         self._last_cancel_speculation = None
+        self._flywheel_record(receipt, fw_captured)
         return receipt
 
     def handle_request(self, utterance: str, *, end_of_speech_t0: float | None = None,
@@ -2219,6 +2291,14 @@ class TideConductor(_LiveSessionBase):
         return int(self.ledger.export_events_jsonl(path))
 
     def close(self) -> None:
+        rec = getattr(self, "_flywheel_recorder", None)
+        if rec is not None:
+            try:
+                close_fn = getattr(rec, "close", None)
+                if callable(close_fn):
+                    close_fn()
+            except Exception:
+                pass
         try:
             self.speaker.close()
         except Exception:
@@ -2359,6 +2439,10 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="forward-dynamics world model mode (off/advisory/lookahead; default off)")
     p.add_argument("--world-model-path", default=None,
                    help="world-model weights.json or model directory")
+    p.add_argument("--flywheel-record", action="store_true",
+                   help="opt-in: record redacted tide.experience.v0 turns to --flywheel-dir")
+    p.add_argument("--flywheel-dir", default=None,
+                   help="local output directory for opt-in flywheel recording")
     p.add_argument("--speak", default=None, help="local voice output: off/dry_run/fake/auto/phonon/kokoro (macOS built-in TTS rejected)")
     p.add_argument("--request", action="append", default=[], help="typed request (repeatable for multi-turn)")
     p.add_argument("--replay", default=None, help="replay a transcript JSONL")
@@ -2483,12 +2567,16 @@ def main(argv: list[str] | None = None) -> int:
         overrides["world_model"] = args.world_model
     if args.world_model_path is not None:
         overrides["world_model_path"] = args.world_model_path
+    if getattr(args, "flywheel_record", False):
+        overrides["flywheel_record"] = True
+    if getattr(args, "flywheel_dir", None) is not None:
+        overrides["flywheel_dir"] = args.flywheel_dir
     try:
         cfg = profile_config(profile_name, **overrides)
     except ValueError as e:
         msg = str(e)
         print(json.dumps({"ok": False, "error": msg}))
-        return 2 if ("TTS" in msg or "speak" in msg or "must be one of" in msg) else 1
+        return 2 if ("TTS" in msg or "speak" in msg or "must be one of" in msg or "flywheel" in msg) else 1
 
     if not (args.request or args.replay or args.interactive or args.wav or args.mic):
         parser.print_help()

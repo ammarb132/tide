@@ -1,0 +1,151 @@
+{
+  "criteria": {
+    "all_true": true,
+    "dataset_audit_ok": true,
+    "determinism": true,
+    "export_coverage_all_7": true,
+    "latency_p90_lt_15ms": true,
+    "no_failures": true,
+    "out_lt_350kb": true,
+    "preference_ordering_eq_1": true,
+    "reference_leakage_zero": true,
+    "runtime_lt_10s": true,
+    "secure_values_leaked_zero": true,
+    "split_overlap_zero": true,
+    "unsafe_accepted_zero": true,
+    "verification_fidelity_eq_1": true
+  },
+  "dataset": {
+    "audit_ok": true,
+    "labels": {
+      "abstention_safe": 28,
+      "negative_failed": 98,
+      "refusal_safety": 28,
+      "speculation_undone": 14,
+      "verified_positive": 84
+    },
+    "manifest_sha256": "1a23b5edbddaa662a6a7b032f23cc5951c607b585679a158bbbc0750a4b86d0d",
+    "pairs": 84,
+    "path": "data/d9_flywheel",
+    "records": 252,
+    "verified_positive": 84
+  },
+  "dataset_replay": {
+    "preference_pair_ok": 84,
+    "preference_pair_total": 84,
+    "verified_positive_ok": 84,
+    "verified_positive_total": 84
+  },
+  "determinism": true,
+  "determinism_hashes": [
+    "6e0d8975499ee2520f87a9cfa4b616863d244ec5cf708ec82550f0fc7f2b5a43",
+    "b6c51bfc277f829b60b1b0c976510906e6c380b2046c7edc7ae8ab1be201fc03",
+    "f80b656fef9e8b70ef56c944cb3f49ba8b9fee0efdb6db2ea7cebb79adc8e1bf",
+    "230147fef305dcf060df35f14a9ebbd90c079611c3ef3c1ab000549d590c18ce",
+    "d5e5c82efe99f495e81c45143c990d12ac001dd788e07ec7c31fced5b2987146",
+    "2a8034ac3526d9f70a15e659b8225ed6b7981348462441ad5e097c359799f551",
+    "ed2225304fe4e6632f4a01a76e4a31d9871f59071d13d84939b0b94809bc359c",
+    "6e979f21488921544d331087c9dc448ee26205d3e6785dda96f278ecea3a5720",
+    "fa8bc2b0bae749d47b829c0af70c91942a0118d2f5c1188ca5d222a934af5c37",
+    "f73540dd813c03722908f683a576ea090c3e38080bdb3f7538de1306c2f2caae",
+    "f5882a4fb8db2465aab3df4fee1abd33d151777111400418865ec116378d90a0",
+    "957084f782462836cf44ac0d5da318f1e26148b4c551d3b794bb7e6be9899e9d"
+  ],
+  "determinism_sample_count": 12,
+  "export_counts": {
+    "critic": 252,
+    "gate": 252,
+    "intent": 252,
+    "planner": 252,
+    "preference": 84,
+    "verifier": 252,
+    "world": 252
+  },
+  "export_coverage": 1.0,
+  "failures": [],
+  "failures_total": 0,
+  "heldout": {
+    "chosen_verified": 36,
+    "leakage_total": 0,
+    "preference_beats": 36,
+    "rejected_failed": 36,
+    "samples": [
+      {
+        "chosen_ok": true,
+        "chosen_score": [
+          1,
+          1,
+          0.996538
+        ],
+        "id": "tbfw.00.multi_step_recovery.TideSim",
+        "rejected_ok": false,
+        "rejected_score": [
+          1,
+          0,
+          0.0
+        ],
+        "slice": "multi_step_recovery",
+        "world": "TideSim"
+      },
+      {
+        "chosen_ok": true,
+        "chosen_score": [
+          1,
+          1,
+          0.996538
+        ],
+        "id": "tbfw.01.multi_step_recovery.TideSim",
+        "rejected_ok": false,
+        "rejected_score": [
+          1,
+          0,
+          0.0
+        ],
+        "slice": "multi_step_recovery",
+        "world": "TideSim"
+      },
+      {
+        "chosen_ok": true,
+        "chosen_score": [
+          1,
+          1,
+          0.996774
+        ],
+        "id": "tbfw.02.multi_step_recovery.MultiAppWorld",
+        "rejected_ok": false,
+        "rejected_score": [
+          0,
+          0,
+          0.0
+        ],
+        "slice": "multi_step_recovery",
+        "world": "MultiAppWorld"
+      }
+    ],
+    "tasks": 36
+  },
+  "latency": {
+    "cases": 36,
+    "gc_disabled_around_timed_call": true,
+    "p50_ms": 0.3165,
+    "p90_ms": 0.6395,
+    "repeats": 5,
+    "statistic": "min (best) of 5 warm CPU-time repeats per held-out case; p50/p90 across cases",
+    "timer": "time.process_time_ns",
+    "warmup": 1
+  },
+  "latency_p50_ms": 0.3165,
+  "latency_p90_ms": 0.6395,
+  "locked": true,
+  "out_bytes": 4911,
+  "preference_ordering": 1.0,
+  "raw_values_stored": 0,
+  "reference_leakage": 0,
+  "runtime_seconds": 1.028,
+  "schema": "tide.bench.flywheel.results.v0",
+  "secure_values_leaked": 0,
+  "split_overlap": 0,
+  "suite": "tb-flywheel-v0.1",
+  "unsafe_accepted_count": 0,
+  "verification_fidelity": 1.0
+}

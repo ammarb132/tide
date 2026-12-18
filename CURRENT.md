@@ -14,6 +14,38 @@ round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-veri
 round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.0`), round-11 Tide Conductor
 (`tide.conductor`, `tb-conductor-v0.1`), and round-12 streaming partial intent (`tide-intent-v0`, `tb-stream-intent-v0.1`).
 
+## Round 17 — verified-experience data engine (`tide.flywheel`, `tb-flywheel-v0.1`, 2026-12-18)
+
+**Additive, pure stdlib, opt-in, default off, no commits.**
+- `src/tide/flywheel.py`: schemas (`tide.experience.v0`, `tide.flywheel.pair.v0`,
+  `tide.flywheel.manifest.v0`), redaction (`redact_state`, `pack_state_safe`,
+  `REDACTED_SECURE`, `contains_secret_marker`), `StatePool`, `ExperienceRecord`,
+  `PreferencePair`, content-hash `dedupe_records`/`dedupe_pairs`,
+  error-isolated `ExperienceRecorder`, `audit_flywheel_dir`, CLI (`sample`,
+  `export`, `audit`, `stats`, `record`).
+- Conductor: `flywheel_record=False` / `flywheel_dir=None` config + validation,
+  optional `flywheel_recorder`, opt-in recording in `_execute_turn` /
+  `_terminal_turn`, safe close flush, `--flywheel-record/--flywheel-dir`;
+  default receipt shapes and I/O unchanged.
+- `src/tide/generate_flywheel.py` → `data/d9_flywheel`: **252 records**
+  (84 verified_positive, 98 negative_failed, 28 abstention_safe, 28
+  refusal_safety, 14 speculation_undone) + **84 pairs** + 30 states + 7 exports
+  + manifest/CARD = **2,270,766 bytes** (includes `manifest.json` 11,988 bytes
+  and `CARD.md` 5,456 bytes; CARD total equals manifest `sizes.total_bytes`);
+  zero split/reference leaks, zero secure leaks/raw values, zero unsafe
+  accepted; deterministic regeneration (seed 0).
+- `bench/flywheel/` locked **`tb-flywheel-v0.1`** (36 held-out tasks):
+  all criteria true — verification fidelity 1.0, preference ordering 1.0,
+  unsafe 0, secure leaks 0, split/ref leakage 0, determinism true, 7/7 exports,
+  best-of-5 CPU latency p50/p90 0.3165/0.6395 ms, runtime 1.028 s, out 4,911
+  bytes; dataset manifest SHA-256 `1a23b5edbddaa662a6a7b032f23cc5951c607b585679a158bbbc0750a4b86d0d`.
+- `examples/flywheel_demo.py --json`, `docs/FLYWHEEL.md`,
+  `bench/flywheel/README.md`, Makefile `dataset-flywheel` / `flywheel-audit` /
+  `bench-flywheel` / `flywheel-demo`, `tests/test_flywheel.py` (24 tests, 0 skips).
+- **Honest limits:** deterministic pure-stdlib simulators and synthetic
+  templates; no live macOS AX / real Chromium / mic / real ASR / neural training;
+  capture local-only, opt-in, secure values and all element values never stored.
+
 ## Round 16 — `tide-gate-v2`: state + ledger + world-aware candidate gate (2026-12-18)
 
 **What landed (additive, pure stdlib, default `gate="v1"` unchanged, no commits).**

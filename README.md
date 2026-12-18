@@ -36,6 +36,54 @@ Everything is JSON. There is no raw-coordinate action and no auto-submit. `type`
 `element_id` is revalidated against the live snapshot before dispatch. `verified:false` is a first-class
 result — an action that can't be read back is not a success.
 
+## Round 17 — verified-experience data engine: `tide.flywheel` + `tb-flywheel-v0.1` (2026-12-18)
+
+**What landed (additive, pure stdlib, default off, no protocol break).**
+`src/tide/flywheel.py` defines `tide.experience.v0`, `tide.flywheel.pair.v0` and
+`tide.flywheel.manifest.v0` — redacted compact state pool (`pack_state_safe`,
+`redact_state`: every element value nulled, `secure:true` `type` payloads
+replaced by `<REDACTED_SECURE>` + `redacted:true`), `contains_secret_marker`,
+`StatePool` dedupe/collision checks, `ExperienceRecord` / `PreferencePair`
+validation, content-hash dedupe, the error-isolated opt-in `ExperienceRecorder`
+(labels: `verified_positive`, `negative_failed`, `abstention_safe`,
+`refusal_safety`, `speculation_undone`), `audit_flywheel_dir()` and the CLI
+(`sample`, `export`, `audit`, `stats`, `record`).  `TideConductor` gains
+`ConductorConfig.flywheel_record=False` / `flywheel_dir=None`, optional
+`flywheel_recorder=`, and `--flywheel-record/--flywheel-dir`; default receipts
+are byte-shape unchanged and default runs write zero flywheel files.
+
+`src/tide/generate_flywheel.py` builds `data/d9_flywheel`: **84 scenario groups
+→ 252 redacted records** (84 verified_positive, 98 negative_failed, 28
+abstention_safe, 28 refusal_safety, 14 speculation_undone) and **84 preference
+pairs**, six slices × three worlds × three splits, 30 compact states, seven
+exports (`gate/planner/verifier/intent/critic/world/preference`), converged
+manifest and deterministic CARD — **2,270,766 bytes** (< 2.5 MiB; includes
+`manifest.json` 11,988 bytes and `CARD.md` 5,456 bytes, and the CARD file
+table/total equals manifest `sizes.total_bytes`).  Every scenario
+replays on fresh real ledgers (`TideSim` / `MultiAppWorld(latency_scale=0)` /
+`BrowserWorld(FakeBrowserTransport)`) with `apply_external`, real `GateV1` /
+`GateV2` / `PlannerV1` / `CriticV0` / `WorldModelV0` / `VerifierV0` / `Speculator`
+helpers; missing/corrupt weights fail closed.  Audits: zero split overlap,
+zero reference leakage against all d0–d8 + 13 prior bench suites, zero secure
+value leaks / raw values stored, zero unsafe accepted positives.
+
+Locked **`tb-flywheel-v0.1`** (`bench/flywheel/`, 36 held-out tasks): all
+criteria true — verification fidelity 1.0, preference ordering 1.0, unsafe 0,
+secure leaks 0, split/ref leakage 0, determinism true, 7/7 exports, best-of-5
+CPU latency p50/p90 0.3165/0.6395 ms (< 15 ms), runtime 1.028 s (< 10 s), out
+4,911 bytes (< 350 KB), dataset manifest SHA-256
+`1a23b5edbddaa662a6a7b032f23cc5951c607b585679a158bbbc0750a4b86d0d`.  Offline demo
+`examples/flywheel_demo.py --json`, docs
+`docs/FLYWHEEL.md`, Makefile targets `dataset-flywheel`, `flywheel-audit`,
+`bench-flywheel`, `flywheel-demo`, and `tests/test_flywheel.py` (24 tests,
+0 skips; full suite 777 OK, 17 pre-existing skips).
+
+**Honest limits:** local deterministic pure-stdlib simulator worlds and
+synthetic templates with fresh invented payload words; no live macOS
+Accessibility input, real Chromium, microphone or real ASR; no neural training
+or downloads; teacher models are the existing tiny stdlib models.  Recording is
+opt-in/local-only; deleting the output directory erases all local flywheel data.
+
 ## Round 16 — `tide-gate-v2`: state + ledger + world-aware candidate gate (2026-12-18)
 
 **What landed (additive, pure stdlib, default gate stays `"v1"`, no protocol break).**

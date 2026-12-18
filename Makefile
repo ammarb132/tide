@@ -1,4 +1,4 @@
-.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check dataset-stream-intent train-stream-intent bench-stream-intent stream-intent-demo dataset-critic train-critic bench-critic critic-demo dataset-world train-world bench-world world-demo dataset-gate-v2 train-gate-v2 bench-gate-v2 gate-v2-demo
+.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check dataset-stream-intent train-stream-intent bench-stream-intent stream-intent-demo dataset-critic train-critic bench-critic critic-demo dataset-world train-world bench-world world-demo dataset-gate-v2 train-gate-v2 bench-gate-v2 gate-v2-demo dataset-flywheel flywheel-audit bench-flywheel flywheel-demo
 
 PYTHON ?= python3
 
@@ -133,3 +133,15 @@ bench-gate-v2:
 
 gate-v2-demo:
 	PYTHONPATH=src $(PYTHON) examples/gate_v2_demo.py
+
+dataset-flywheel:
+	PYTHONPATH=src $(PYTHON) -m tide.flywheel sample --out data/d9_flywheel --seed 0
+
+flywheel-audit:
+	PYTHONPATH=src $(PYTHON) -m tide.flywheel audit --dir data/d9_flywheel
+
+bench-flywheel:
+	PYTHONPATH=src:. $(PYTHON) -m bench.flywheel.run --out bench/flywheel/out
+
+flywheel-demo:
+	PYTHONPATH=src $(PYTHON) examples/flywheel_demo.py --json
