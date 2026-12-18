@@ -205,7 +205,9 @@ async function main() {
       const beforeState = await snapshot(page);
       const before = digestState(beforeState);
       const action = plan[i];
+      const t0 = process.hrtime.bigint();
       const res = await perform(page, action);
+      const elapsedMs = Number(process.hrtime.bigint() - t0) / 1e6;
       const afterState = await snapshot(page);
       const after = digestState(afterState);
       const passive = (action.op === 'wait' || action.op === 'done' || action.op === 'ask');
@@ -213,7 +215,8 @@ async function main() {
       steps.push({
         i, action, ok: !!res.ok, verified,
         effect: res.effect, error: res.ok ? null : res.effect,
-        state_hash: after,
+        state_hash: after, ms: Math.round(elapsedMs * 100) / 100,
+        state: beforeState,
       });
       if (action.op === 'ask' || action.op === 'done') break;
     }
