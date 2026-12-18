@@ -1,9 +1,9 @@
 arm,delta_acc,undo_acc,ok_acc,changed_acc,expect_acc,external_acc,plan_error_f1,pairwise_ranking_acc,ranking_top_acc,latency_transition_p90_ms,latency_plan_p90_ms,closed_loop_success_rate,unsafe_dispatches
-flat-baseline,0.3,0.433333,0.7,0.633333,0.571429,0.883333,0.666667,0.375,0.375,0.0441,0.055,,
-analytic-heuristic,0.6,0.55,0.733333,0.666667,0.571429,0.883333,0.0,0.375,0.375,0.0651,0.5755,,
-world-v0-no-ledger,0.933333,0.933333,0.9,0.916667,1.0,0.766667,1.0,1.0,1.0,1.239,6.5141,,
-world-v0-no-dynamics,0.55,0.583333,0.65,0.6,0.571429,1.0,0.59375,0.791667,0.791667,0.7142,3.8767,,
-tide-world-v0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.2867,6.9549,,
+flat-baseline,0.3,0.433333,0.7,0.633333,0.571429,0.883333,0.666667,0.375,0.375,0.042,0.0497,,
+analytic-heuristic,0.6,0.55,0.733333,0.666667,0.571429,0.883333,0.0,0.375,0.375,0.062,0.5777,,
+world-v0-no-ledger,0.933333,0.933333,0.9,0.916667,1.0,0.766667,1.0,1.0,1.0,0.7698,3.8934,,
+world-v0-no-dynamics,0.55,0.583333,0.65,0.6,0.571429,1.0,0.59375,0.791667,0.791667,0.4123,2.101,,
+tide-world-v0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,0.4417,2.3166,,
 conductor-no-lookahead,,,,,,,,,,,,0.375,0
 conductor-analytic-lookahead,,,,,,,,,,,,0.375,0
 conductor-world-lookahead,,,,,,,,,,,,1.0,0

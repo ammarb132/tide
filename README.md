@@ -105,27 +105,29 @@ may only downgrade risky `pre_exec` nodes to `prep_only`
 `flat-baseline`, `analytic-heuristic`, `world-v0-no-ledger`,
 `world-v0-no-dynamics`, `tide-world-v0`; closed-loop lookahead comparison on
 fresh real ledgers: `conductor-no-lookahead`, `conductor-analytic-lookahead`,
-`conductor-world-lookahead`.  Run of record (`bench/world/out/` **226,199 bytes
+`conductor-world-lookahead`.  Run of record (`bench/world/out/` **226,345 bytes
 < 350 KB**, criteria `all_true: true`):
 
 | arm | delta acc | undo acc | plan-error F1 | pairwise ranking | transition p90 ms | plan p90 ms |
 |---|---:|---:|---:|---:|---:|---:|
-| flat-baseline | 0.300 | 0.433 | 0.667 | 0.375 | 0.044 | 0.055 |
-| analytic-heuristic | 0.600 | 0.550 | 0.000 | 0.375 | 0.065 | 0.576 |
-| world-v0-no-ledger | 0.933 | 0.933 | 1.000 | 1.000 | 1.239 | 6.514 |
-| world-v0-no-dynamics | 0.550 | 0.583 | 0.594 | 0.792 | 0.714 | 3.877 |
-| **tide-world-v0** | **1.000** | **1.000** | **1.000** | **1.000** | **1.287** | **6.955** |
+| flat-baseline | 0.300 | 0.433 | 0.667 | 0.375 | 0.042 | 0.050 |
+| analytic-heuristic | 0.600 | 0.550 | 0.000 | 0.375 | 0.062 | 0.578 |
+| world-v0-no-ledger | 0.933 | 0.933 | 1.000 | 1.000 | 0.770 | 3.893 |
+| world-v0-no-dynamics | 0.550 | 0.583 | 0.594 | 0.792 | 0.412 | 2.101 |
+| **tide-world-v0** | **1.000** | **1.000** | **1.000** | **1.000** | **0.442** | **2.317** |
 
 Ledger-slice combined acc 1.0 vs no-ledger 0.85; dynamics-slice combined 1.0 vs
 no-dynamics 0.60; closed-loop lookahead success **24/24 (1.0)** vs
 no-lookahead 9/24 (0.375) and analytic-lookahead 0.375, **0 unsafe dispatches**
 in all arms; benchmark ECE max 0.0053 ≤ 0.10.  Latency protocol:
-`time.process_time_ns`, GC paused, 1 untimed warm-up/arm, median of 3/case.
+`time.process_time_ns`, GC paused, 1 untimed warm-up/arm, best (minimum) of 5
+warm CPU-timed calls per case (best-case compute-latency estimator filtering
+scheduler/GC noise, not a typical-case estimate).
 
 **Demo/tests/tooling/docs:** `examples/world_v0_demo.py --json` runs 6 offline
 self-verifying scenarios (all pass, 0 unsafe dispatches, zero OS/network/audio);
 Makefile `dataset-world`, `train-world`, `bench-world`, `world-demo`;
-`tests/test_world_model.py` **66 tests, 0 skips**; docs/PROTOCOL §6.10,
+`tests/test_world_model.py` **67 tests, 0 skips**; docs/PROTOCOL §6.10,
 docs/V2_FULL_CONTROL.md Round 14.  **Honest limits:** synthetic deterministic
 worlds with an authored projector and engineered features; authored corruption
 families; same synthetic semantics in held-out benchmark; lookahead reranks only

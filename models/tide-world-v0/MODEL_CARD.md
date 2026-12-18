@@ -77,6 +77,17 @@ pure state projector, trained only on replayed ledger rows from `data/d7_world`.
 | plan_ok NLL after | 0.0001 | 0.0001 | 0.0001 |
 | plan_ok ECE after | 0.0001 | 0.0001 | 0.0001 |
 
+### Locked benchmark latency (`tb-world-v0.1`, run of record)
+
+Warm CPU (`time.process_time_ns`, GC paused around each timed call, one untimed
+warm-up per arm, best (minimum) of 5 warm repeats per case; p50/p90 across the
+60 transition cases and 24 plan-ranking calls): transition
+**0.203/0.4417 ms** and plan rollout ranking **1.194/2.3166 ms** p50/p90
+(thresholds < 5 ms / < 10 ms). Best-of-5 is a best-case compute-latency
+estimator filtering scheduler/GC noise, not a typical-case estimate; it
+excludes wall-clock scheduling, world simulation, I/O and closed-loop
+execution.
+
 ## Limitations (read before citing)
 
 - Synthetic-only: the worlds are deterministic test doubles; no real macOS

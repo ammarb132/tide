@@ -342,23 +342,36 @@ def expand_state(compact: Any) -> dict:
 _VOLATILE_GOAL_KEYS = frozenset({"mutation_count", "nav_count"})
 
 
-def _semantic_state(state: dict) -> dict:
-    """Copy of a sanitised state with only bookkeeping counters removed."""
-    s = copy.deepcopy(state)
-    wins = []
-    for w in s.get("windows") or []:
+def _semantic_state(state: dict, *, _state_sanitized: bool = False) -> dict:
+    """Copy of a sanitised state with only bookkeeping counters removed.
+
+    The result is only compared/serialised, never mutated.  Internal hot-path
+    callers that already hold a sanitised state pass ``_state_sanitized`` and
+    only the window list is copied when a volatile goal key must be stripped.
+    """
+    s = state if _state_sanitized else sanitize_state(state)
+    raw_wins = s.get("windows")
+    wins: list = []
+    rewrote = not isinstance(raw_wins, list)
+    for w in raw_wins or []:
         if isinstance(w, dict):
-            w = dict(w)
             g = w.get("goal")
-            if isinstance(g, dict):
+            if isinstance(g, dict) and any(k in g for k in _VOLATILE_GOAL_KEYS):
+                w = dict(w)
                 w["goal"] = {k: v for k, v in g.items() if k not in _VOLATILE_GOAL_KEYS}
+                rewrote = True
         wins.append(w)
-    s["windows"] = wins
-    return s
+    if not rewrote:
+        return s
+    out = dict(s)
+    out["windows"] = wins
+    return out
 
 
-def _semantic_any_changed(before: dict, after: dict) -> bool:
-    return _json_stable(_semantic_state(before)) != _json_stable(_semantic_state(after))
+def _semantic_any_changed(before: dict, after: dict, *,
+                          _state_sanitized: bool = False) -> bool:
+    return (_json_stable(_semantic_state(before, _state_sanitized=_state_sanitized))
+            != _json_stable(_semantic_state(after, _state_sanitized=_state_sanitized)))
 
 
 def _changed_key_names(before: Any, after: Any, out: set[str], *, _depth: int = 0) -> None:
@@ -414,15 +427,16 @@ _FIELD_FROM_KEY = {
 }
 
 
-def semantic_changed_fields(before: Any, after: Any) -> list[str]:
+def semantic_changed_fields(before: Any, after: Any, *,
+                            _state_sanitized: bool = False) -> list[str]:
     """Vocabulary-mapped fields that changed between two sanitised states.
 
     Returns a list drawn from ``CHANGED_FIELD_VOCAB`` (may be empty for a
     booking-counter-only change; use ``_semantic_any_changed`` for the real
     semantic-change boolean).
     """
-    b = sanitize_state(before)
-    a = sanitize_state(after)
+    b = before if _state_sanitized else sanitize_state(before)
+    a = after if _state_sanitized else sanitize_state(after)
     names: set[str] = set()
     _changed_key_names(b, a, names)
     out: set[str] = set()
@@ -453,7 +467,8 @@ def _opened_apps(state: dict) -> set[str]:
     return out
 
 
-def classify_delta(before: Any, after: Any, action: Any, ok: bool) -> str:
+def classify_delta(before: Any, after: Any, action: Any, ok: bool, *,
+                   _state_sanitized: bool = False) -> str:
     """Deterministically map one realised transition to ``DELTA_CLASSES``.
 
     Uses semantic change (bookkeeping ``mutation_count``-only deltas are
@@ -462,11 +477,11 @@ def classify_delta(before: Any, after: Any, action: Any, ok: bool) -> str:
     """
     if not ok:
         return "error"
-    b = sanitize_state(before)
-    a = sanitize_state(after)
-    if not _semantic_any_changed(b, a):
+    b = before if _state_sanitized else sanitize_state(before)
+    a = after if _state_sanitized else sanitize_state(after)
+    if not _semantic_any_changed(b, a, _state_sanitized=True):
         return "noop"
-    fields = set(semantic_changed_fields(b, a))
+    fields = set(semantic_changed_fields(b, a, _state_sanitized=True))
     op = str((action or {}).get("op") or "")
     eid = str((action or {}).get("element_id") or "")
     if op == "undo":
@@ -1558,7 +1573,7 @@ def _expect_validation(expect: Any) -> bool:
     return False
 
 
-def _state_goal_view(state: Any) -> dict:
+def _state_goal_view(state: Any, *, _state_sanitized: bool = False) -> dict:
     """World-faithful goal-view projection of a (sanitised) state snapshot.
 
     Mirrors the fields each synthetic world exposes in ``goal_view()`` and is
@@ -1567,7 +1582,7 @@ def _state_goal_view(state: Any) -> dict:
     """
     from .world import APPS, BROWSERS, NAV_PAGES, PAGES
 
-    st = sanitize_state(state)
+    st = state if _state_sanitized else sanitize_state(state)
     world = _detect_world_name(st)
     if world == "TideSim":
         app = str(st.get("app") or "notes")
@@ -1645,13 +1660,15 @@ def _state_goal_view(state: Any) -> dict:
     return out
 
 
-def _eval_expect_semantic(expect: Any, state: dict) -> bool | None:
+def _eval_expect_semantic(expect: Any, state: dict, *,
+                          _state_sanitized: bool = False) -> bool | None:
     """Evaluate an expect on a state's world-faithful goal view (secure-safe)."""
     if expect is None:
         return None
     try:
         from .tasks import goal_ok
-        return bool(goal_ok(expect, _state_goal_view(state)))
+        return bool(goal_ok(expect, _state_goal_view(state,
+                                                     _state_sanitized=_state_sanitized)))
     except Exception:
         return False
 
@@ -1661,9 +1678,11 @@ def _notes_new_click(action: dict) -> bool:
             and str(action.get("element_id") or "").endswith("notes.new"))
 
 
-def _undo_hint_for(before: dict, after: dict, action: dict, ctx: Any, ok: bool, world: str) -> tuple[str, dict | None]:
+def _undo_hint_for(before: dict, after: dict, action: dict, ctx: Any, ok: bool, world: str,
+                   *, _state_sanitized: bool = False) -> tuple[str, dict | None]:
     """Deterministic projected rollback class + inverse action (feature hint)."""
-    if not ok or not _semantic_any_changed(before, after):
+    if not ok or not _semantic_any_changed(before, after,
+                                           _state_sanitized=_state_sanitized):
         return "noop", None
     inv, _exact_flag, _why = (None, False, None)
     try:
@@ -1674,7 +1693,8 @@ def _undo_hint_for(before: dict, after: dict, action: dict, ctx: Any, ok: bool, 
     if inv is not None:
         try:
             sub = _project_transition(after, inv, None, None, None, _compute_undo_hint=False,
-                                      _expect_enabled=False)
+                                      _expect_enabled=False,
+                                      _state_sanitized=_state_sanitized)
         except Exception:
             sub = None
         if sub is not None and sub.ok and _state_key(sub.next_state) == _state_key(before):
@@ -1700,9 +1720,10 @@ def _project_transition(
     *,
     _compute_undo_hint: bool = True,
     _expect_enabled: bool = True,
+    _state_sanitized: bool = False,
 ) -> _Proj:
     """Internal projection: state + action -> predicted outcome + analysis."""
-    before = sanitize_state(state)
+    before = state if _state_sanitized else sanitize_state(state)
     world = _detect_world_name(before)
     ctx = _ctx_dict(ledger_ctx)
     flags: list[str] = []
@@ -1740,8 +1761,9 @@ def _project_transition(
         exp_ok = None
         exp_already = False
         if exp_present:
-            exp_already = bool(_eval_expect_semantic(expect, before) is True)
-            exp_ok = bool(_eval_expect_semantic(expect, before) is True)
+            exp_already = bool(_eval_expect_semantic(
+                expect, before, _state_sanitized=True) is True)
+            exp_ok = exp_already
             if exp_ok is False:
                 flags = sorted(set(flags + ["expect_likely_fail"]))
         return _Proj(world=world, ok=False, changed=False, delta_class="error",
@@ -1752,11 +1774,12 @@ def _project_transition(
                      undo_class_hint="noop", undo_inverse_action=None)
 
     changed = _state_key(after) != _state_key(before)
-    delta_class = classify_delta(before, after, action, True)
-    fields = semantic_changed_fields(before, after) if changed else []
+    delta_class = classify_delta(before, after, action, True, _state_sanitized=True)
+    fields = semantic_changed_fields(before, after, _state_sanitized=True) if changed else []
     undo_class_hint, undo_inv = ("noop", None)
     if _compute_undo_hint:
-        undo_class_hint, undo_inv = _undo_hint_for(before, after, action, ctx, True, world)
+        undo_class_hint, undo_inv = _undo_hint_for(before, after, action, ctx, True, world,
+                                                   _state_sanitized=True)
     if delta_class == "noop":
         undo_class_hint = "noop"
 
@@ -1766,8 +1789,9 @@ def _project_transition(
     exp_proj_ok: bool | None = None
     exp_sem: bool | None = None
     if exp_present and _expect_enabled:
-        exp_already = bool(_eval_expect_semantic(expect, before) is True)
-        v = _eval_expect_semantic(expect, after)
+        exp_already = bool(_eval_expect_semantic(
+            expect, before, _state_sanitized=True) is True)
+        v = _eval_expect_semantic(expect, after, _state_sanitized=True)
         exp_proj_ok = bool(v) if v is not None else False
         exp_sem = exp_proj_ok
 
@@ -1868,9 +1892,10 @@ def _target_key_for_ledger(state: dict, action: dict, actor_key: str | None, wor
     return _browser_surface_for(view, action if isinstance(action, dict) else {}, actor_key)
 
 
-def ledger_feature_dict(state: Any, ledger_ctx: Any, action: Any, actor_key: str | None = None) -> dict[str, float]:
+def ledger_feature_dict(state: Any, ledger_ctx: Any, action: Any, actor_key: str | None = None,
+                        *, _state_sanitized: bool = False) -> dict[str, float]:
     """Sparse ``ledger:*`` features (stripped wholesale by ``no_ledger``)."""
-    st = sanitize_state(state)
+    st = state if _state_sanitized else sanitize_state(state)
     world = _detect_world_name(st)
     act = action if isinstance(action, dict) else {}
     op = str(act.get("op") or "")
@@ -1970,7 +1995,8 @@ def _focused_is_search(state: dict, world: str) -> bool:
 
 
 def _dyn_feature_dict(state: dict, action: dict, ledger_ctx: Any, actor_key: str | None,
-                      expect: Any) -> dict[str, float]:
+                      expect: Any, *, _state_sanitized: bool = False,
+                      _precomputed_proj: Any = None) -> dict[str, float]:
     """Sparse ``dyn:*`` dynamics features for one transition."""
     from .world import APPS, BROWSERS, NAV_PAGES
     from .browser import _DESTRUCTIVE_IDS
@@ -2212,8 +2238,11 @@ def _dyn_feature_dict(state: dict, action: dict, ledger_ctx: Any, actor_key: str
             f["dyn:open_app_current_app"] = 1.0
 
     # -- projection (learned heads see deterministic dynamics priors) ---
-    proj = _project_transition(state, action, ledger_ctx, actor_key, expect,
-                               _compute_undo_hint=True, _expect_enabled=True)
+    proj = _precomputed_proj
+    if proj is None:
+        proj = _project_transition(state, action, ledger_ctx, actor_key, expect,
+                                   _compute_undo_hint=True, _expect_enabled=True,
+                                   _state_sanitized=_state_sanitized)
     f["dyn:proj_ok"] = 1.0 if proj.ok else 0.0
     if not proj.ok:
         f["dyn:proj_error"] = 1.0
@@ -2299,7 +2328,9 @@ def _valid_ablation(ablation: Any) -> str:
 
 
 def extract_transition_features(state: Any, ledger_ctx: Any, action: Any, expect: Any = None,
-                                actor_key: str | None = None, ablation: str | None = "none") -> dict[str, float]:
+                                actor_key: str | None = None, ablation: str | None = "none",
+                                *, _state_sanitized: bool = False,
+                                _precomputed_proj: Any = None) -> dict[str, float]:
     """Deterministic namespaced sparse features for one transition.
 
     * ``world:*`` / ``op:*`` / ``world_x_op:*`` — always present.
@@ -2310,7 +2341,7 @@ def extract_transition_features(state: Any, ledger_ctx: Any, action: Any, expect
     element (only the boolean ``secure`` marker is inspected).
     """
     ab = _valid_ablation(ablation)
-    st = sanitize_state(state)
+    st = state if _state_sanitized else sanitize_state(state)
     world = _detect_world_name(st)
     act = action if isinstance(action, dict) else {}
     op = str(act.get("op") or "") if isinstance(act, dict) else ""
@@ -2324,12 +2355,16 @@ def extract_transition_features(state: Any, ledger_ctx: Any, action: Any, expect
             # no_ledger is a *whole-signal* ablation: dynamics features (and the
             # projector hints derived from them) must not peek at ledger history.
             dctx = None if ab == "no_ledger" else ledger_ctx
-            f.update(_dyn_feature_dict(st, act, dctx, actor_key, expect))
+            f.update(_dyn_feature_dict(st, act, dctx, actor_key, expect,
+                                       _state_sanitized=True,
+                                       _precomputed_proj=(None if ab == "no_ledger"
+                                                          else _precomputed_proj)))
         except Exception:
             f["dyn:feature_error"] = 1.0
     if ab != "no_ledger":
         try:
-            f.update(ledger_feature_dict(st, ledger_ctx, act, actor_key))
+            f.update(ledger_feature_dict(st, ledger_ctx, act, actor_key,
+                                         _state_sanitized=True))
         except Exception:
             f["ledger:feature_error"] = 1.0
     return {k: float(v) for k, v in sorted(f.items()) if float(v) != 0.0}
@@ -3060,7 +3095,7 @@ class WorldModelV0:
         op = str(action.get("op") or "") if isinstance(action, dict) else ""
         target = _target_key_for_ledger(state, action, actor_key, world) or ""
         changed_fields = list(proj.changed_fields) if (proj.ok and proj.changed) else []
-        next_state = copy.deepcopy(proj.next_state) if proj.ok else sanitize_state(state)
+        next_state = copy.deepcopy(proj.next_state)
         expected_app = None
         if isinstance(action, dict) and op in ("open_app", "focus_window"):
             expected_app = _norm_key(action.get("app")) or None
@@ -3183,8 +3218,9 @@ class WorldModelV0:
         )
 
     # ---- multi-step rollout & candidate ranking --------------------------
-    def _rollout_details(self, state: Any, plan: Any, ledger_ctx: Any = None) -> dict:
-        st = sanitize_state(state)
+    def _rollout_details(self, state: Any, plan: Any, ledger_ctx: Any = None,
+                         *, _state_sanitized: bool = False) -> dict:
+        st = state if _state_sanitized else sanitize_state(state)
         world = _detect_world_name(st)
         out: dict = {"world": world, "node_count": 0, "steps": [], "agg": {},
                      "invalid": False, "cycle": False, "errors": [], "nodes": []}
@@ -3241,10 +3277,13 @@ class WorldModelV0:
             expect = nd.get("expect")
             actor = nd.get("key") if isinstance(nd.get("key"), str) else None
             t0 = time.perf_counter()
-            feats = extract_transition_features(cur_state, work_ctx, action, expect,
-                                                actor, ablation=ab)
             proj = _project_transition(cur_state, action, work_ctx, actor, expect,
-                                       _compute_undo_hint=True, _expect_enabled=True)
+                                       _compute_undo_hint=True, _expect_enabled=True,
+                                       _state_sanitized=True)
+            feats = extract_transition_features(cur_state, work_ctx, action, expect,
+                                                actor, ablation=ab,
+                                                _state_sanitized=True,
+                                                _precomputed_proj=proj)
             step = self._step_from_proj(cur_state, action, work_ctx, expect, actor, proj, feats)
             step.node_id = str(nd.get("id") or "")
             step.latency_ms = (time.perf_counter() - t0) * 1000.0
@@ -3277,11 +3316,12 @@ class WorldModelV0:
         )
 
     def rollout_plan(self, state: Any, plan: Any, ledger_ctx: Any = None,
-                     include_steps: bool = True) -> PlanRolloutPrediction:
+                     include_steps: bool = True, *,
+                     _state_sanitized: bool = False) -> PlanRolloutPrediction:
         t0 = time.perf_counter()
-        st = sanitize_state(state)
+        st = state if _state_sanitized else sanitize_state(state)
         world = _detect_world_name(st)
-        details = self._rollout_details(st, plan, ledger_ctx)
+        details = self._rollout_details(st, plan, ledger_ctx, _state_sanitized=True)
         dt = (time.perf_counter() - t0) * 1000.0
         if details["invalid"]:
             return self._invalid_rollout(world, details["node_count"], plan, details, dt,
@@ -3360,7 +3400,8 @@ class WorldModelV0:
         out: list[tuple[int, PlanRolloutPrediction]] = []
         for i, plan in enumerate(candidate_plans or []):
             try:
-                pred = self.rollout_plan(st, plan, ledger_ctx=ledger_ctx, include_steps=False)
+                pred = self.rollout_plan(st, plan, ledger_ctx=ledger_ctx, include_steps=False,
+                                         _state_sanitized=True)
             except Exception:
                 nc = (len(plan.get("nodes") or []) if isinstance(plan, dict)
                       and isinstance(plan.get("nodes"), list) else 0)
@@ -3709,9 +3750,11 @@ class WorldModelV0:
         st = sanitize_state(state)
         act = action if isinstance(action, dict) else {}
         ab = _valid_ablation(self.ablation if ablation is None else ablation)
-        feats = extract_transition_features(st, ledger_ctx, act, expect, actor_key, ablation=ab)
         proj = _project_transition(st, act, ledger_ctx, actor_key, expect,
-                                   _compute_undo_hint=True, _expect_enabled=True)
+                                   _compute_undo_hint=True, _expect_enabled=True,
+                                   _state_sanitized=True)
+        feats = extract_transition_features(st, ledger_ctx, act, expect, actor_key, ablation=ab,
+                                            _state_sanitized=True, _precomputed_proj=proj)
         pred = self._step_from_proj(st, act, ledger_ctx, expect, actor_key, proj, feats)
         pred.latency_ms = (time.perf_counter() - t0) * 1000.0
         return pred
@@ -3721,9 +3764,11 @@ class WorldModelV0:
         st = sanitize_state(state)
         act = action if isinstance(action, dict) else {}
         ab = _valid_ablation(self.ablation)
-        feats = extract_transition_features(st, ledger_ctx, act, None, actor_key, ablation=ab)
         proj = _project_transition(st, act, ledger_ctx, actor_key, None,
-                                   _compute_undo_hint=True, _expect_enabled=False)
+                                   _compute_undo_hint=True, _expect_enabled=False,
+                                   _state_sanitized=True)
+        feats = extract_transition_features(st, ledger_ctx, act, None, actor_key, ablation=ab,
+                                            _state_sanitized=True, _precomputed_proj=proj)
         return self._undo_from_proj(st, act, ledger_ctx, actor_key, proj, feats)
 
 

@@ -18,6 +18,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1174,6 +1175,82 @@ class TestBenchmarkAndDemo(unittest.TestCase):
             "conductor-no-lookahead", "conductor-analytic-lookahead",
             "conductor-world-lookahead",
         })
+        lp = res["latency_protocol"]
+        self.assertEqual(lp["repeats"], 5)
+        self.assertEqual(lp["estimator"], "min")
+        self.assertEqual(lp["timer"], "time.process_time_ns")
+        self.assertTrue(lp["gc_disabled_around_timed_call"])
+        self.assertEqual(lp["warmup_per_arm"], 1)
+        self.assertIn("best (minimum) of 5 warm CPU-timed calls per case", lp["statistic"])
+        self.assertIn("transition / rank_plans over all candidates", lp["statistic"])
+        self.assertIn("best-case compute-latency estimator", lp["statistic"])
+        self.assertNotIn("median", lp["statistic"].lower())
+
+    def test_rollout_projects_once_per_node_and_outputs_match_head(self):
+        import tide.world_model as wm
+        suite = json.loads(TASKS_PATH.read_text(encoding="utf-8"))
+        model = _model()
+        # Full-model predictions and public features over the 60 locked cases
+        # must stay bit-for-bit equal to the pre-refactor (HEAD) outputs.
+        preds = []
+        for case in suite["cases"]:
+            pred = model.predict_transition(
+                case["pre_state"], case["action"],
+                ledger_ctx=case.get("ledger_ctx"), expect=case.get("expect"),
+                actor_key=case.get("actor_key"))
+            data = pred.to_dict()
+            data.pop("latency_ms", None)
+            preds.append(data)
+        pred_blob = json.dumps(preds, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True).encode("ascii")
+        self.assertEqual(hashlib.sha256(pred_blob).hexdigest(),
+                         "4525acbd57b88cf5bc273d075bd5d94102fbb0dcda1f680a4012865151dd80bd")
+        feats = []
+        for case in suite["cases"]:
+            f = extract_transition_features(
+                case["pre_state"], case.get("ledger_ctx"), case["action"],
+                case.get("expect"), case.get("actor_key"), ablation="none")
+            feats.append(sorted((k, repr(v)) for k, v in f.items()))
+        feat_blob = json.dumps(feats, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True).encode("ascii")
+        self.assertEqual(hashlib.sha256(feat_blob).hexdigest(),
+                         "8cee09b8217a06ee332e7819b309f16d2c8e32718467ab408766b7cb6e93e9d2")
+
+        case = suite["cases"][0]
+        st = sanitize_state(case["pre_state"])
+        act = copy.deepcopy(case["action"])
+        proj = wm._project_transition(
+            st, act, case.get("ledger_ctx"), case.get("actor_key"),
+            case.get("expect"), _state_sanitized=True)
+        fast = extract_transition_features(
+            st, case.get("ledger_ctx"), act, case.get("expect"), case.get("actor_key"),
+            _state_sanitized=True, _precomputed_proj=proj)
+        public = extract_transition_features(
+            case["pre_state"], case.get("ledger_ctx"), case["action"],
+            case.get("expect"), case.get("actor_key"))
+        self.assertEqual(fast, public)
+
+        sc = suite["scenarios"][0]
+        plan = copy.deepcopy(next(c["plan"] for c in sc["candidates"]
+                                  if len(c["plan"].get("nodes") or []) >= 2))
+        plan_snap = copy.deepcopy(plan)
+        state_snap = copy.deepcopy(sc["pre_state"])
+        node_action_ids = [id(nd["action"]) for nd in plan["nodes"]]
+        seen: list[int] = []
+        orig = wm._project_transition
+
+        def counting(state, action, *args, **kwargs):
+            seen.append(id(action))
+            return orig(state, action, *args, **kwargs)
+
+        with mock.patch.object(wm, "_project_transition", side_effect=counting):
+            pred = model.rollout_plan(sc["pre_state"], plan,
+                                      ledger_ctx=sc.get("ledger_ctx"))
+        self.assertEqual(pred.node_count, len(node_action_ids))
+        for action_id in node_action_ids:
+            self.assertEqual(seen.count(action_id), 1)
+        self.assertEqual(plan, plan_snap)
+        self.assertEqual(sc["pre_state"], state_snap)
 
     def test_benchmark_metrics_and_lookahead_gains(self):
         res = json.loads((OUT_DIR / "results.json").read_text(encoding="utf-8"))

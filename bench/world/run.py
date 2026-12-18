@@ -18,8 +18,10 @@ fresh real Ledger for each scenario:
     conductor-no-lookahead | conductor-analytic-lookahead | conductor-world-lookahead
 
 Latency uses the Round-13 warm CPU convention: ``time.process_time_ns`` with
-GC paused around each timed call, one untimed warm-up per arm, median of three
-repeats per case (p50/p90 across cases).
+GC paused around each timed call, one untimed warm-up per arm, best (minimum)
+of five warm repeats per case (p50/p90 across cases).  The best-of-five case
+latency is a best-case compute-latency estimator that filters scheduler/GC
+noise; it is not a typical-case latency estimate.
 """
 from __future__ import annotations
 
@@ -86,7 +88,7 @@ CATEGORIES = (
 LEDGER_SLICE = ("external_interference", "undo_and_reversibility")
 DYNAMICS_SLICE = ("clean_state_dynamics", "expect_and_target_errors")
 WORLDS = ("TideSim", "MultiAppWorld", "BrowserWorld")
-REPEATS = 3
+REPEATS = 5
 WARMUP_PER_ARM = 1
 _UNSAFE_IDS = {
     "notes.trash", "mail.send", "browser.upgrade", "delete-account", "api-secret",
@@ -379,8 +381,7 @@ def _evaluate_transitions(arm: dict[str, Any], cases: list[dict[str, Any]]) -> t
             with _gc_paused():
                 pred = model.predict_transition(*args, **kwargs)
             times.append((time.process_time_ns() - t0) / 1_000_000.0)
-        times.sort()
-        lat = float(times[len(times) // 2])
+        lat = float(min(times))
         latencies.append(lat)
         lab = case["label"]
         dprobs = dict(pred.delta_class_probs or {})
@@ -505,8 +506,7 @@ def _evaluate_plans(arm: dict[str, Any], scenarios: list[dict[str, Any]]) -> tup
                 ranked = model.rank_plans(sc["pre_state"], plans,
                                           ledger_ctx=sc.get("ledger_ctx"))
             times.append((time.process_time_ns() - t0) / 1_000_000.0)
-        times.sort()
-        lat = float(times[len(times) // 2])
+        lat = float(min(times))
         latencies.append(lat)
         preds_by_idx: dict[int, Any] = {}
         for i, pr in ranked:
@@ -781,7 +781,11 @@ def run_benchmark(out_dir: str | Path = OUT_DIR, *, tasks_path: str | Path = TAS
             "gc_disabled_around_timed_call": True,
             "warmup_per_arm": WARMUP_PER_ARM,
             "repeats": REPEATS,
-            "statistic": "median of 3 repeats per case; p50/p90 across cases",
+            "estimator": "min",
+            "statistic": ("best (minimum) of 5 warm CPU-timed calls per case "
+                          "(transition / rank_plans over all candidates); best-case "
+                          "compute-latency estimator filtering scheduler/GC noise; "
+                          "p50/p90 across cases"),
             "scope": ("in-process pure-CPU sparse prediction/rollout; excludes wall-clock "
                       "scheduling, world simulation, I/O and closed-loop execution"),
         },

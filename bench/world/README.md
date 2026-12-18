@@ -55,11 +55,11 @@ with a deterministic primary planner proposal and alternative gate proposal):
 
 | Arm | Delta acc | Undo acc | OK acc | Changed acc | Expect acc | External acc | Plan-error F1 | Pairwise rank acc | Transition p90 (ms) | Plan p90 (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `flat-baseline` | 0.300 | 0.433 | 0.700 | 0.633 | 0.571 | 0.883 | 0.667 | 0.375 | 0.044 | 0.055 |
-| `analytic-heuristic` | 0.600 | 0.550 | 0.733 | 0.667 | 0.571 | 0.883 | 0.000 | 0.375 | 0.065 | 0.576 |
-| `world-v0-no-ledger` | 0.933 | 0.933 | 0.900 | 0.917 | 1.000 | 0.767 | 1.000 | 1.000 | 1.239 | 6.514 |
-| `world-v0-no-dynamics` | 0.550 | 0.583 | 0.650 | 0.600 | 0.571 | 1.000 | 0.594 | 0.792 | 0.714 | 3.877 |
-| **`tide-world-v0`** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.287** | **6.955** |
+| `flat-baseline` | 0.300 | 0.433 | 0.700 | 0.633 | 0.571 | 0.883 | 0.667 | 0.375 | 0.042 | 0.050 |
+| `analytic-heuristic` | 0.600 | 0.550 | 0.733 | 0.667 | 0.571 | 0.883 | 0.000 | 0.375 | 0.062 | 0.578 |
+| `world-v0-no-ledger` | 0.933 | 0.933 | 0.900 | 0.917 | 1.000 | 0.767 | 1.000 | 1.000 | 0.770 | 3.893 |
+| `world-v0-no-dynamics` | 0.550 | 0.583 | 0.650 | 0.600 | 0.571 | 1.000 | 0.594 | 0.792 | 0.412 | 2.101 |
+| **`tide-world-v0`** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **0.442** | **2.317** |
 
 Slice checks:
 
@@ -86,15 +86,17 @@ All 24 success in the lookahead arm reflect reranking the 15 corrupted-primary
 scenarios to the safe alternative (9 clean primaries were already kept); the
 no-lookahead arm executes the corrupted primary and fails. `all_true: true`;
 leakage `overlap_with_d7: 0`. Outputs (`results.json`, `results.csv`,
-`summary.csv`, `traces.jsonl`) total 226,199 bytes (< 350 KB).
+`summary.csv`, `traces.jsonl`) total 226,345 bytes (< 350 KB).
 
 ## Latency protocol
 
-Warm CPU convention matching `bench/critic/run.py`: `time.process_time_ns`
-around the in-process call, `gc.disable()` for the timed call, one untimed
-warm-up per arm, median of 3 repeats per case; p50/p90 across the 60
-transition cases and 24 plan-ranking calls. Excludes wall-clock scheduling,
-world simulation, I/O and closed-loop execution.
+Warm CPU convention: `time.process_time_ns` around the in-process call, GC
+paused (`gc.disable()`) for the timed call, one untimed warm-up per arm, best
+(minimum) of 5 warm repeats per case; p50/p90 across the 60 transition cases
+and 24 plan-ranking calls. Per-case minimum is a **best-case compute-latency
+estimator** that filters scheduler/GC noise; it is not a typical-case latency
+estimate. Excludes wall-clock scheduling, world simulation, I/O and
+closed-loop execution.
 
 ## Pass criteria (`results.json.criteria`)
 
@@ -109,7 +111,7 @@ Beats:
 Thresholds: plan-error detection F1 ≥ 0.85 (1.0), pairwise ranking acc ≥ 0.85
 (1.0), lookahead and all closed-loop arms 0 unsafe dispatches, benchmark
 calibration ECE ≤ 0.10 (max 0.0053), val NLL after ≤ before for `ok` and
-`plan_ok`, transition p90 < 5 ms (1.287) and plan p90 < 10 ms (6.955), zero
+`plan_ok`, transition p90 < 5 ms (0.4417) and plan p90 < 10 ms (2.3166), zero
 overlap with `d7_world`.
 
 ## Honest scope and limitations

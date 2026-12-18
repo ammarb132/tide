@@ -576,7 +576,7 @@ exports: `WorldModelV0`, prediction/dataclass types, baselines, constants.
 (6 categories × 10 across 3 worlds) + 24 multi-step ranking/lookahead scenarios
 (8/world, clean vs corrupted pairs) with zero overlap with d7; arms
 flat-baseline, analytic-heuristic, world-v0-no-ledger, world-v0-no-dynamics,
-tide-world-v0.  Run of record (`bench/world/out/` 226,199 bytes < 350 KB,
+tide-world-v0.  Run of record (`bench/world/out/` 226,345 bytes < 350 KB,
 `all_true: true`): tide-world-v0 delta acc **1.0** vs flat 0.3 / analytic 0.6,
 undo acc **1.0** vs flat 0.433 / analytic 0.55 / no-ledger 0.933 / no-dynamics
 0.583, plan-error F1 **1.0**, pairwise ranking **1.0** vs analytic 0.375,
@@ -584,13 +584,15 @@ ledger-slice combined 1.0 vs no-ledger 0.85, dynamics-slice combined 1.0 vs
 no-dynamics 0.6; clamped closed-loop lookahead success **24/24 (1.0)** vs
 conductor-no-lookahead 9/24 (0.375) and analytic-lookahead 0.375, **0 unsafe
 dispatches** in all arms; benchmark calibration max ECE 0.0053 ≤ 0.10; warm CPU
-p50/p90 transition **0.500/1.287 ms** (< 5 ms) and plan rollout **2.965/6.955 ms**
-(< 10 ms) (`time.process_time_ns`, GC paused, 1 untimed warm-up/arm, median of 3).
+p50/p90 transition **0.203/0.4417 ms** (< 5 ms) and plan rollout **1.194/2.3166 ms**
+(< 10 ms) (`time.process_time_ns`, GC paused, 1 untimed warm-up/arm, best
+(minimum) of 5 warm CPU-timed calls per case — a best-case compute-latency
+estimator filtering scheduler/GC noise, not a typical-case estimate).
 
 **Demo/tests/docs:** `examples/world_v0_demo.py --json` 6 offline self-verifying
 scenarios all pass, 0 unsafe dispatches, zero OS/network/audio; Makefile
 `dataset-world`, `train-world`, `bench-world`, `world-demo`;
-`tests/test_world_model.py` **66 tests, 0 skips**; docs/PROTOCOL §6.10;
+`tests/test_world_model.py` **67 tests, 0 skips**; docs/PROTOCOL §6.10;
 README/CURRENT Round 14.
 
 **Honest scope / limits:** `tide-world-v0` is a tiny pure-stdlib sparse linear
