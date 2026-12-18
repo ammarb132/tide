@@ -236,5 +236,103 @@ class EngineTests(unittest.TestCase):
         self.assertIn("error", info)
 
 
+def _snap(app="notes"):
+    return {"app": app, "elements": []}
+
+
+class _OkTransport:
+    def __init__(self):
+        self.calls = []
+
+    def run(self, calls_):
+        self.calls.extend(calls_)
+        return [CallResult(True, "ok") for _ in calls_]
+
+
+class SettleAndSnapshotTests(unittest.TestCase):
+    def test_defaults_preserve_immediate_behaviour(self):
+        box = {"app": "notes", "elements": list(STATE["elements"])}
+        e = DriftEngine(live=True, transport=FakeTransport(box), state_fn=lambda: dict(box))
+        self.assertEqual(e.settle_ms, 0.0)
+        self.assertEqual(e.poll_interval_ms, 25.0)
+        self.assertIsNone(e.last_before_state)
+        self.assertIsNone(e.last_after_state)
+        self.assertIsNone(e.last_mapped)
+
+    def test_settle_retry_succeeds_on_a_later_read_back(self):
+        notes, chrome = _snap("notes"), _snap("chrome")
+        reads = [notes, notes, notes, chrome]  # before, stale, stale, settled
+
+        def state_fn():
+            return reads.pop(0) if len(reads) > 1 else reads[0]
+
+        t = _OkTransport()
+        e = DriftEngine(live=True, transport=t, state_fn=state_fn,
+                        settle_ms=200.0, poll_interval_ms=5.0)
+        out = e.execute({"op": "open_app", "app": "chrome"})
+        self.assertTrue(out.ok)
+        self.assertTrue(out.verified)
+        self.assertEqual(e.last_after_state["app"], "chrome")
+        self.assertEqual(len(reads), 1)  # stopped on the first verified read
+        self.assertEqual(len(t.calls), 1)
+
+    def test_settle_timeout_is_clean_not_verified(self):
+        e = DriftEngine(live=True, transport=_OkTransport(),
+                        state_fn=lambda: _snap("notes"),
+                        settle_ms=30.0, poll_interval_ms=5.0)
+        import time as _time
+        t0 = _time.perf_counter()
+        out = e.execute({"op": "open_app", "app": "chrome"})
+        elapsed = _time.perf_counter() - t0
+        self.assertFalse(out.ok)
+        self.assertFalse(out.verified)
+        self.assertIn("no state change", out.error)
+        self.assertGreaterEqual(elapsed, 0.02)
+        self.assertEqual(e.last_after_state["app"], "notes")
+
+    def test_per_call_settle_ms_overrides_constructor(self):
+        e = DriftEngine(live=True, transport=_OkTransport(),
+                        state_fn=lambda: _snap("notes"), settle_ms=0.0)
+        out = e.execute({"op": "open_app", "app": "chrome"}, settle_ms=10.0)
+        self.assertFalse(out.ok)
+        self.assertFalse(out.verified)
+
+    def test_on_snapshot_sees_before_and_after_and_last_fields_populate(self):
+        box = {"app": "notes", "elements": list(STATE["elements"])}
+        seen = []
+        t = FakeTransport(box)
+        e = DriftEngine(live=True, transport=t, state_fn=lambda: dict(box),
+                        on_snapshot=lambda snap, phase: seen.append((phase, snap["app"])))
+        out = e.execute({"op": "open_app", "app": "chrome"})
+        self.assertTrue(out.ok and out.verified)
+        self.assertEqual(seen, [("before", "notes"), ("after", "chrome")])
+        self.assertEqual(e.last_before_state["app"], "notes")
+        self.assertEqual(e.last_after_state["app"], "chrome")
+        self.assertIsNotNone(e.last_mapped)
+        self.assertEqual(e.last_mapped.describe(), "launch_app:chrome")
+
+    def test_callback_exception_never_aborts_verification(self):
+        box = {"app": "notes", "elements": list(STATE["elements"])}
+
+        def boom(snap, phase):
+            raise RuntimeError("listener failed")
+
+        e = DriftEngine(live=True, transport=FakeTransport(box),
+                        state_fn=lambda: dict(box), on_snapshot=boom)
+        out = e.execute({"op": "open_app", "app": "chrome"})
+        self.assertTrue(out.ok and out.verified)
+
+    def test_last_state_fields_are_cleared_between_executes(self):
+        box = {"app": "notes", "elements": list(STATE["elements"])}
+        e = DriftEngine(live=True, transport=FakeTransport(box), state_fn=lambda: dict(box))
+        e.execute({"op": "open_app", "app": "chrome"})
+        self.assertIsNotNone(e.last_mapped)
+        out = e.execute({"op": "wait", "ms": 1})  # local op: no mapping/snapshot
+        self.assertTrue(out.ok)
+        self.assertIsNone(e.last_mapped)
+        self.assertIsNone(e.last_before_state)
+        self.assertIsNone(e.last_after_state)
+
+
 if __name__ == "__main__":
     unittest.main()

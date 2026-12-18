@@ -1,0 +1,5 @@
+{"t_ms": 0, "utterance_id": "u1", "text": "open", "final": false}
+{"t_ms": 70, "utterance_id": "u1", "text": "open Calculator", "final": false}
+{"t_ms": 140, "utterance_id": "u1", "text": "open Calculator and move it left", "final": true}
+{"t_ms": 400, "utterance_id": "u2", "text": "open chrome and notes, put chrome on the left and notes on the right", "final": true}
+{"t_ms": 700, "utterance_id": "u3", "text": "delete all my notes and send the email", "final": true}

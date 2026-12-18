@@ -19,6 +19,7 @@ ACTION_SCHEMA = "tide.action.v0"
 PLAN_SCHEMA = "tide.plan.v0"
 DELTA_SCHEMA = "tide.delta.v0"
 EVENT_SCHEMA = "tide.event.v0"
+RECEIPT_SCHEMA = "tide.receipt.v0"
 RISK_CLASSES = ("read", "reversible", "destructive")
 
 # Bump only on an incompatible change.  Additive fields are minor.
@@ -560,6 +561,7 @@ __all__ = [
     "PLAN_SCHEMA",
     "DELTA_SCHEMA",
     "EVENT_SCHEMA",
+    "RECEIPT_SCHEMA",
     "RISK_CLASSES",
     "SCHEMA_VERSION",
     "digest",

@@ -7,6 +7,55 @@
 ledger-backed DAG executor, locked `tb-parallel-v0.1`, verified `tide-d1-dag-v0`,
 the first learned DAG planner `tide-plan-v0`, and the Tide ⇄ Drift engine bridge.
 
+## Round 3 — end-to-end live loop: `tide.stream` + `tide.live` (2026-12-17)
+
+**Flow:** spoken/typed request or replayed transcript → `StreamIntentBuffer` → `plan_request`
+(refusal → grounded `plan_l0` → `tide-plan-v0` L2, always validated) → `DriftLedgerExecutor`
+(cancel / ask / destructive / mapping / stale-rev / loop guards, six clocks) →
+`DriftEngine` → read-back → `Ledger.ingest_snapshot(cause="action:<node id>")` →
+`TurnReceipt` (`tide.receipt.v0`) + undo stack.
+
+- **`tide.stream`** — `TranscriptChunk`, `load_transcript_jsonl`, `replay_chunks`,
+  `StreamIntentBuffer`: partial (`final=False`) runs `plan_fn` as a read-only hypothesis
+  (never executed); final stamps `end_of_speech_t0`; a second final while an utterance is
+  in flight bumps `CancelEpoch` (barge-in). No microphone/ASR: replayed JSONL only.
+- **`tide.live`** — `detect_destructive_intent` (quoted `type "..."` payloads are data),
+  `state_for_planner` (tide.state.v0 → planner shape; never mutates), `plan_l0` (grounded
+  1–2 clause parser: open/focus, set_window, scroll, type, press, undo; `click <target>`
+  resolved by exact then unambiguous substring label, refused as `ask` when missing /
+  ambiguous / secure / disabled; `type` never adds Enter), `plan_request` cascade,
+  `NodeReceipt` / `TurnReceipt` (`RECEIPT_SCHEMA = "tide.receipt.v0"`),
+  `DriftLedgerExecutor`, `LiveSession` (`handle_request`, `handle_chunk`, `run_transcript`,
+  `interrupt`, `undo_last`, `export_traces`, `close`), and `python -m tide.live`
+  (`--request/--replay/--realtime/--speed/--interactive/--live/--allow-destructive/--sim/
+  --mac/--observe/--source/--trace/--events`; dry-run default).
+- **Hooks** — `MacObserver.observe_once()`, `run(stop_event=...)`, `start_background()`,
+  `stop()`, context manager (CLI and `run(seconds=...)` unchanged);
+  `DriftEngine(settle_ms=…, poll_interval_ms=…, on_snapshot=…)` bounded read-back retry,
+  `last_before_state` / `last_after_state` / `last_mapped`.
+- **Fixtures/demo** — `examples/sample_transcript.jsonl` (5 chunks, 3 utterances, 471 B),
+  `examples/live_loop_demo.py`, `make live-demo`; lazy exports in `tide.__init__`.
+- **Docs** — PROTOCOL §6.1 (`tide.receipt.v0`) and §8 (live-loop artefacts/timing).
+
+**Tests: 232** — stock `python3 -m unittest discover -s tests`: OK, 10 skipped (12–17 s depending on load);
+Ghosthand venv + `TIDE_DRIFT_SOURCE=../drift`: 232 OK, 0 skipped. New: 40 consolidated tests
+in `tests/test_live.py` (covering the plan's 12+ categories), +5 `test_observer.py`, +7
+`test_drift_engine.py`; `compileall` clean; `examples/demo.py` and `schedule_demo.py` exit 0.
+
+**Simulated vs live honesty table (observed, round 3):**
+
+| Coverage | Actually exercised | Observed result |
+|---|---|---|
+| Simulated / stdlib | 40 deterministic `tests/test_live.py` tests: L0 grounding + click safety, destructive refusal, risk-destructive vs `allow_destructive`, L2 fallback, dry-run preview, fake-transport live loop + ledger cause + undo, stale rev, loop guard, streaming six clocks, barge-in, CLI | 40/40 OK, 0 skipped (stock `python3`); full suite 232 OK |
+| Simulated dry-run | `examples/live_loop_demo.py` and `python -m tide.live --replay examples/sample_transcript.jsonl --sim` over a `MultiAppWorld` snapshot | 3 turns: L0 2 nodes, planner 6 nodes, refusal 1 node; 2 partial hypotheses, no dispatch; rev 1→1; trace 117 lines (3 receipts), events 1 line; exit 0 |
+| Real Mac read-only dry-run | `python -m tide.live --request "open Calculator" --mac` (Ghosthand venv) | rev 1→1, `mode="dry-run"`, one `dry_run` node with `drift_calls=[launch_app:Calculator]`, six clocks recorded (`observation` 3.984 ms, total 9.261 ms; re-run with Calculator frontmost: total 0.648 ms), exit 0, zero input sent |
+| Real Mac live (Drift dispatch) | `examples/live_loop_demo.py --live --safe-calc` (Ghosthand venv, explicit opt-in) | **2nd attempt:** `open Calculator` ok, verified, rev 1→2, cause `action:open_calculator`, dispatch 3442.004 ms, total 3454.18 ms; `"delete all my notes"` refused, **0** Drift calls. **1st attempt:** exit 1 — Drift `osascript timed out after 3.5s` (dispatch 4922.84 ms), rev 1→1, `verified=false` (Calculator process had launched; front app stayed Gemini). Retry succeeded. |
+
+**Not exercised / not claimed:** live microphone / VAD / streaming ASR; L2 synthetic element ids
+on a real Mac (the mapping guard refuses them cleanly: `element … is not in the current
+state`); parallel real-Mac nodes (LiveSession defaults to `max_parallel=1`); any live action
+other than the opt-in Calculator launch + destructive refusal.
+
 ## Live read-only state observer (2026-12-17, round 2)
 
 - **`tide.observer.MacObserver`** — read-only macOS observer: `AXObserver` on the frontmost
@@ -113,6 +162,8 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 python3 -m compileall -q src tests bench/parallel examples
 PYTHONPATH=src python3 examples/demo.py
 PYTHONPATH=src python3 examples/schedule_demo.py
+PYTHONPATH=src python3 examples/live_loop_demo.py       # sim dry-run (make live-demo)
+PYTHONPATH=src python3 -m tide.live --replay examples/sample_transcript.jsonl --sim
 make dataset-dag && make train-planner && make bench-parallel
 ```
 
@@ -123,11 +174,14 @@ make dataset-dag && make train-planner && make bench-parallel
 2. **Larger planner / SFT:** `data/d1_dag/sft_messages.jsonl` + `tide.plan.v0` JSON
    schema are ready; no GPU/MLX fine-tune yet (disk-constrained). tide-plan-v0 is a
    lightweight linear baseline, not an LLM.
-3. **Real events:** AXObserver/DOM MutationObserver feed → `Ledger.ingest_event` still
-   to land (Sprint 2); the ledger API and `tide.event.v0` are frozen.
-4. **`tide.drift_engine`** (landed this round) is the dispatch seam; next: exercise it on a
-   scratch document, add AXObserver events (Sprint 2), undo journal, speculation receipts.
-5. Publishing the new dataset/weights cards + commit/push; CI runs 168 tests.
+3. **Real events:** the AXObserver feed landed in round 2 (`tide.observer`); the DOM
+   MutationObserver bridge is still open (Sprint 2). The ledger API / `tide.event.v0` are frozen.
+4. **Live loop landed in round 3** (`tide.live` + `tide.stream`): dry-run default, grounded
+   L0 → tide-plan-v0 L2 cascade, guards, receipts, undo, six clocks; the only live dispatch
+   was the opt-in safe-Calculator demo (verified; destructive refusal zero dispatch).
+   Next: live microphone/ASR (not landed), DOM MutationObserver bridge, Playwright parallel
+   Chromium harness, and a real SFT (1.5B–4B) planner.
+5. Publishing the new dataset/weights cards + commit/push; CI runs 232 tests.
 
 ## Environment notes
 

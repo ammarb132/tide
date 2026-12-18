@@ -368,6 +368,9 @@ class DriftEngine:
         transport: Any = None,
         state_fn: Callable[[], dict] | None = None,
         timeout_ms: float = 20000.0,
+        settle_ms: float = 0.0,
+        poll_interval_ms: float = 25.0,
+        on_snapshot: Callable[[dict, str], None] | None = None,
     ):
         self.live = bool(live)
         self._transport = transport if transport is not None else DriftTransport(
@@ -375,6 +378,24 @@ class DriftEngine:
         )
         self._state_fn = state_fn or _default_state
         self._dispatch = threading.Lock()
+        self.settle_ms = max(0.0, float(settle_ms))
+        self.poll_interval_ms = max(5.0, float(poll_interval_ms))
+        self._on_snapshot = on_snapshot
+        # Populated on every execute() call (None for local/dry-run operations).
+        self.last_before_state: dict | None = None
+        self.last_after_state: dict | None = None
+        self.last_mapped: MappedAction | None = None
+
+    # -- snapshot callback ---------------------------------------------------
+    def _emit_snapshot(self, snapshot: dict | None, phase: str) -> None:
+        cb = self._on_snapshot
+        if cb is None or snapshot is None:
+            return
+        try:
+            cb(snapshot, phase)
+        except Exception:
+            # A listener must never abort verification.
+            pass
 
     # -- helpers -------------------------------------------------------------
     def _map(self, action: dict, *, needs_state: bool) -> tuple[MappedAction | None, dict | None, str | None]:
@@ -390,9 +411,19 @@ class DriftEngine:
         return mapped, state, None
 
     # -- main entry ----------------------------------------------------------
-    def execute(self, action: dict, *, expect=None) -> Outcome:
-        """Run one Tide action on Drift; verified only by read-back state."""
+    def execute(self, action: dict, *, expect=None, settle_ms: float | None = None) -> Outcome:
+        """Run one Tide action on Drift; verified only by read-back state.
+
+        ``settle_ms`` optionally extends the post-action read-back window: the
+        immediate read always happens first; only when it does not verify does
+        a bounded retry loop re-read every ``poll_interval_ms``.
+        """
         t0 = time.perf_counter()
+        self.last_before_state = None
+        self.last_after_state = None
+        self.last_mapped = None
+
+        effective_settle_ms = self.settle_ms if settle_ms is None else max(0.0, float(settle_ms))
 
         def done(ok, verified, effect="", state_hash="", error=None) -> Outcome:
             return Outcome(
@@ -420,6 +451,7 @@ class DriftEngine:
             mapped, _state, err = self._map(action, needs_state=needs_state)
             if err is not None:
                 return done(False, False, error=err)
+            self.last_mapped = mapped
             return done(
                 True, False, "dry-run: " + mapped.describe(),
                 error="dry-run (no input sent)",
@@ -437,6 +469,9 @@ class DriftEngine:
             mapped = map_action(action, before)
             if not mapped.ok:
                 return done(False, False, error=mapped.error or "unmapped action")
+            self.last_before_state = before
+            self.last_mapped = mapped
+            self._emit_snapshot(before, "before")
             desc = mapped.describe()
 
             results = self._transport.run(mapped.calls)
@@ -447,30 +482,53 @@ class DriftEngine:
             if not ok:
                 return done(False, False, desc, error="Drift action failed")
 
-            try:
-                after = self._state_fn()
-            except Exception as e:
-                return done(
-                    False, False, desc,
-                    error=f"cannot read state after action: {type(e).__name__}: {e}",
-                )
-            sha = state_digest(after)
-            try:
-                verified = _check_expect(expect, after)
-            except Exception as e:
-                return done(
-                    False, False, desc, sha,
-                    error=f"expectation error: {type(e).__name__}: {e}",
-                )
-            if expect is None:
-                verified = state_digest(after) != state_digest(before)
-                if not verified:
-                    return done(
-                        False, False, desc, sha,
-                        error="Drift reported success but no state change was observed",
-                    )
-            elif not verified:
-                return done(False, False, desc, sha, error="expectation not met")
+            before_hash = state_digest(before)
+
+            def read_back() -> tuple[dict | None, str, bool, str | None, bool]:
+                """Return (after, sha, verified, error, fatal)."""
+                try:
+                    snap = self._state_fn()
+                except Exception as e:
+                    return (None, "", False,
+                            f"cannot read state after action: {type(e).__name__}: {e}", True)
+                sha = state_digest(snap)
+                try:
+                    if expect is None:
+                        ok_v = sha != before_hash
+                    else:
+                        ok_v = _check_expect(expect, snap)
+                except Exception as e:
+                    return snap, sha, False, f"expectation error: {type(e).__name__}: {e}", True
+                if expect is None and not ok_v:
+                    err = "Drift reported success but no state change was observed"
+                elif not ok_v:
+                    err = "expectation not met"
+                else:
+                    err = None
+                return snap, sha, bool(ok_v), err, False
+
+            after, sha, verified, verr, fatal = read_back()
+            if after is not None:
+                self.last_after_state = after
+            if not verified and fatal:
+                # expect() raised or the state could not be read: do not retry.
+                self._emit_snapshot(after, "after")
+                return done(False, False, desc, sha, error=verr)
+            if not verified and effective_settle_ms > 0:
+                deadline = time.perf_counter() + effective_settle_ms / 1000.0
+                while True:
+                    remaining = deadline - time.perf_counter()
+                    if remaining <= 0:
+                        break
+                    time.sleep(min(self.poll_interval_ms / 1000.0, remaining))
+                    after, sha, verified, verr, fatal = read_back()
+                    if after is not None:
+                        self.last_after_state = after
+                    if verified or fatal:
+                        break
+            self._emit_snapshot(self.last_after_state, "after")
+            if not verified:
+                return done(False, False, desc, sha, error=verr)
 
             effect = desc
             outputs = [r.effect for r in results if r.effect]

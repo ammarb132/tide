@@ -15,3 +15,6 @@ dataset-dag:
 
 train-planner:
 	PYTHONPATH=src python3 -m tide.planner train --examples data/d1_dag/examples.jsonl --tasks data/d1_dag/tasks.jsonl --out models/tide-plan-v0
+
+live-demo:
+	PYTHONPATH=src python3 examples/live_loop_demo.py

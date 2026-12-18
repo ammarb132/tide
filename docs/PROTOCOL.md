@@ -283,12 +283,85 @@ submits (a `press` is a separate node); `destructive` nodes require explicit con
 stale revisions are refused with `StaleState` (per-key revisions let independent actors
 commit concurrently).
 
+### 6.1 Receipts (`tide.receipt.v0`) — additive (round 3)
+
+`tide.receipt.v0` (`RECEIPT_SCHEMA` in `tide.protocol`) is an **output** record emitted by
+`tide.live`. It is not an input to the world, and no state/action/plan schema changed.
+`LiveSession.handle_request()` appends one `TurnReceipt` per final utterance (or undo turn).
+
+```json
+{
+  "schema": "tide.receipt.v0", "turn_id": "turn-0001",
+  "utterance": "open Calculator and move it left", "mode": "dry-run",
+  "epoch": 0, "cancelled": false, "ok": true,
+  "rev_before": 1, "rev_after": 1, "planner_source": "l0",
+  "plan": {"schema": "tide.plan.v0", "nodes": ["..."]},
+  "nodes": [{
+    "id": "open_calculator", "op": "open_app", "risk": "read", "key": "calculator",
+    "status": "dry_run", "ok": true, "verified": false,
+    "effect": "dry-run: launch_app:Calculator", "error": "dry-run (no input sent)",
+    "refusal_reason": null,
+    "drift_calls": [{"action_type": "launch_app", "target": "Calculator", "media": "none"}],
+    "before_hash": "…", "after_hash": "…", "rev": 1, "elapsed_ms": 0.34,
+    "undoable": false
+  }],
+  "refusals": [], "undo_stack": [],
+  "clock": {"label": "...", "events": ["..."], "summary": {"..." : "..."}},
+  "end_of_speech_to_first_effect_ms": 1.07, "partials_seen": 2
+}
+```
+
+| field | meaning |
+|---|---|
+| `mode` | `dry-run` (default: mapping preview, `verified:false`, zero input) or `live` |
+| `planner_source` | `l0` \| `planner` \| `refusal` \| `override` \| `undo` |
+| `nodes[].status` | `ok` \| `dry_run` \| `refused` \| `ask` \| `error` \| `skipped` \| `cancelled` |
+| `nodes[].verified` | a live read-back proved the change (never true in dry-run) |
+| `nodes[].drift_calls` | the exact Drift `Decision`s the map produced (the dry-run preview) |
+| `nodes[].undoable` | verified reversible non-local node; its id is pushed to `undo_stack` |
+| `refusals[]` | `{"id","status","reason"}` for refused / ask / cancelled nodes |
+| `clock` | `tide.timeline.Clock.to_record()` for the turn (six phase marks per node) |
+| `end_of_speech_to_first_effect_ms` | monotonic ms from the final chunk's `end_of_speech_t0` to the first `response.end` (dry-run: `dispatch.end`); `null` without a speech time |
+| `partials_seen` | count of read-only partial hypotheses for the utterance (never executed) |
+
+A destructive text request is a single read-risk `ask` node: `ok:false`, non-empty
+`refusals`, zero dispatch. `undo_stack` lists node ids; the `undo` turn itself is not pushed.
+Unknown receipt fields are additive and must be ignored by consumers.
+
 ---
 
 ## 7. Versioning
 
 - `tide.state.v0`, `tide.action.v0`, `tide.trace.v0`, `tide.plan.v0`, `tide.event.v0`,
-  `tide.delta.v0` are the strings in the JSON.
+  `tide.delta.v0`, `tide.receipt.v0` are the strings in the JSON.
 - Additive fields are allowed within v0 (consumers must ignore unknown fields).
 - Renaming / removing / changing meaning → v1.
 - Fixtures and datasets pin the version they were recorded with.
+
+---
+
+## 8. Live-loop artefacts and timing (round 3)
+
+- **`TurnReceipt` (`tide.receipt.v0`)** — §6.1.
+- **Trace JSONL** — `LiveSession.export_traces(path)` writes one
+  `{"kind":"clock_event","turn_id":…,"t_ms":…,"name":"observation.start",…}` row per clock
+  mark plus one `{"kind":"receipt", …TurnReceipt…}` row per turn.
+  `Ledger.export_events_jsonl(path)` is a separate `tide.event.v0` causal log: a verified
+  live node is recorded with `source:"action"` and `cause:"action:<node id>"`; external
+  observations keep `cause:"external"`.
+- **Six clocks** — every node emits `observation`, `transport`, `inference`, `dispatch`,
+  `response`, `feedback` `.start`/`.end` marks (with `node`/`key` fields). `transport` is
+  the pure `map_action`; `inference` is the guard block; `response` is the post-action
+  read-back ingest; `feedback` records the receipt and loop bookkeeping.
+- **End-of-speech → first effect** — `StreamIntentBuffer` stamps `end_of_speech_t0` on the
+  same `time.perf_counter()` scale as `Clock`; the receipt stores
+  `(first response.end − end_of_speech_t0) × 1000` (dry-run: first `dispatch.end`).
+- **Streaming contract** — `TranscriptChunk{text, final, …}`. Only `final:true` commits a
+  turn. `final:false` runs `plan_fn` for a hypothesis and NEVER executes (the `partial`
+  dict carries `hypothesis_plan`, `source`, `infer_ms`). A new final while another
+  utterance is in flight bumps `CancelEpoch` (barge-in); queued nodes become `cancelled`.
+- **Safety defaults** — dry-run unless `live=True`; destructive text is refused before
+  planning; a plan node labelled `risk:"destructive"` is refused unless
+  `allow_destructive=True`; stale revisions and repeated no-ops are refused with zero
+  dispatch. Every action passes `validate_action` (no raw coordinates) and `type` never
+  emits an implicit Enter.

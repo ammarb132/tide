@@ -301,26 +301,31 @@ d1_dag val 94.44%, zero-shot tb-parallel 20/20). See [CURRENT.md](../CURRENT.md)
 
 ### Sprint 2 — real events (week 1–2)
 - [x] `tide.observer`: AXObserver + NSWorkspace notifications → `SnapshotTracker` → `Ledger.ingest_snapshot`; poll fallback (100 ms when AX can't attach, 1000 ms safety net). Live read-only attach + NSWorkspace delivery verified; an AX-delivered UI-change event has not been observed yet.
-- DOM bridge: MutationObserver + navigation events → ledger.
-- snapshot cost benchmark: cold vs warm; target <2 ms warm on a 500-node tree.
+- [x] round 3 observer/engine hooks: `MacObserver.observe_once()`, `run(stop_event=...)`, `start_background()`, `stop()`, context manager; `DriftEngine` bounded `settle_ms` read-back retry, `poll_interval_ms`, `on_snapshot`, `last_before_state` / `last_after_state` / `last_mapped`.
+- [ ] DOM bridge: MutationObserver + navigation events → ledger (not landed).
+- [ ] snapshot cost benchmark: cold vs warm; target <2 ms warm on a 500-node tree (not landed).
 - [x] "delta" format frozen in PROTOCOL.md (`tide.delta.v0` / `tide.event.v0`, §5).
-- [x] `tide.drift_engine` — action bridge to the real Drift engine (`EverydayActions.execute`); dry-run by default, live path verifies via read-only AX read-back; 22 stdlib tests + 4 Drift contract tests (no live dispatch exercised yet).
+- [x] `tide.drift_engine` — action bridge to the real Drift engine (`EverydayActions.execute`); dry-run by default, live path verifies via read-only AX read-back with a bounded settle retry; 29 stdlib tests + 4 Drift contract tests. Live dispatch was first exercised in round 3 only by the opt-in `--live --safe-calc` Calculator demo (verified read-back, rev 1→2; destructive request refused with zero dispatch).
+- [x] `tide.stream` — `TranscriptChunk` JSONL replay, `StreamIntentBuffer`: partial (`final=false`) is a read-only hypothesis and is never executed; final stamps `end_of_speech_t0`; a second final while an utterance is in flight bumps `CancelEpoch` (barge-in). **Replayed JSONL / typed input only — no live microphone or ASR.**
+- [x] `tide.live` — destructive-intent refusal, grounded L0 parser (open/focus/set_window/scroll/type/press/undo; label-grounded clicks refused when missing/ambiguous/secure/disabled), L2 `tide-plan-v0` cascade with validation, `DriftLedgerExecutor` (cancel/ask/destructive/mapping/stale-rev/loop guards + six clocks), `TurnReceipt` (`tide.receipt.v0`, PROTOCOL §6.1/§8), undo journal, `LiveSession`, `python -m tide.live` CLI. Dry-run default; only the opt-in safe-Calculator live demo has dispatched real input.
+- [x] `tide.receipt.v0` documented (PROTOCOL §6.1 / §8); additive — no v0 state/action/plan schema changed.
 
 ### Sprint 3 — the parallel executor on a real browser (week 2–3)
-- Playwright keeps a real DOM; two chains truly in parallel (two pages / two contexts).
-- tb-parallel v0.1 (20 tasks) → measure wall/sequential speedup (target ≥2×).
-- cancel / stale-rev tests; loop guard; speculator prep-only.
+- [ ] Playwright keeps a real DOM; two chains truly in parallel (two pages / two contexts) — **not landed** (tb-parallel-v0.1 remains MultiAppWorld-only).
+- [ ] tb-parallel v0.1 (20 tasks) → measure wall/sequential speedup (target ≥2×) — landed on the simulator only (2.26× scripted-dag, 2.06× planner); the real-browser harness is not landed.
+- [x] cancel / stale-rev tests; loop guard — landed for the live Drift ledger loop (`DriftLedgerExecutor`, `tests/test_live.py`); speculator prep-only is **not landed**.
 
 ### Sprint 4 — the model team (week 3–5)
-- streaming intent (partial transcripts) — starts with a small classifier on ASR partials.
-- gate v1: candidate recall on paraphrase; features from ledger deltas.
-- planner SFT: emits `{"nodes":[{id,op,args,deps,key,expect}], "confidence":…}` —
-  constrained JSON, trained on generated + ledger data.
-- verifier model + expected-diff check.
+- [x] streaming transcript seam (partial hypotheses + final commit + barge-in) — replayed JSONL / typed input only; **no live ASR model**.
+- [ ] live microphone / audio capture / VAD / streaming ASR — **not landed** (Sprint 5).
+- [ ] gate v1: candidate recall on paraphrase; features from ledger deltas (not landed).
+- [ ] planner SFT (1.5B–4B): emits `{"nodes":[{id,op,args,deps,key,expect}], "confidence":…}` —
+  constrained JSON, trained on generated + ledger data — **not landed**; `tide-plan-v0` is still the stdlib linear baseline.
+- [ ] verifier model + expected-diff check (the deterministic `expect`/read-back check landed in `tide.executor` / `tide.live`; no learned verifier model).
 
 ### Sprint 5 — full duplex + polish (week 5–7)
-- audio encoder/adapter; barge-in; streaming output; interruption.
-- speculation with undo receipts.
+- [ ] audio encoder/adapter; streaming output; interruption (only the `CancelEpoch` barge-in control plane landed in round 3 — no audio).
+- [ ] speculation with undo receipts — **partial:** the undo journal landed (`LiveSession.undo_last`, `NodeReceipt.undoable`, `undo_stack`); speculation is not landed.
 - publish: TideBench V2 results, demo video, "how it works" blog.
 
 ### Standing rules

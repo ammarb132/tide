@@ -2,7 +2,7 @@
 
 **An open, state-first computer-control protocol, benchmark and model family.**
 
-> **Status: Phase 0–1 + V2 full-control milestone.** Working protocol, simulator, TideBench-Web v0.1 (30 tasks), tide-d0 dataset, tide-gate v0 + tide-gate-web v0, d1-2B baseline, read-only macOS state, and the V2 stack: evented multi-surface world ledger → DAG executor → tb-parallel-v0.1 → tide-d1-dag-v0 → tide-plan-v0.
+> **Status: Phase 0–1 + V2 full-control milestone.** Working protocol, simulator, TideBench-Web v0.1 (30 tasks), tide-d0 dataset, tide-gate v0 + tide-gate-web v0, d1-2B baseline, read-only macOS state, and the V2 stack: evented multi-surface world ledger → DAG executor → tb-parallel-v0.1 → tide-d1-dag-v0 → tide-plan-v0, now wired end-to-end through `tide.live` / `tide.stream` (dry-run default).
 
 Tide is the answer to one question: *can a small, local model reliably do what you ask on your Mac,
 prove it happened, and feel instant — without a screenshot, a cloud call, or a chat reply?*
@@ -84,6 +84,9 @@ It needs only the Python standard library. No API keys, no network, no screensho
 | `models/tide-plan-v0/` | weights (120 KB), metrics, model card |
 | `src/tide/drift_engine.py` | **Tide ⇄ Drift bridge**: maps `tide.action.v0` → Drift `Decision`s; dry-run by default; read-back-verified live path |
 | `src/tide/observer.py` | **read-only macOS observer**: AXObserver + NSWorkspace → snapshot tracker → `Ledger.ingest_snapshot`; poll fallback |
+| `src/tide/stream.py` | **round-3 streaming seam**: `TranscriptChunk` JSONL replay + `StreamIntentBuffer` (partial = read-only hypothesis; final = end-of-speech; barge-in via `CancelEpoch`) |
+| `src/tide/live.py` | **end-to-end live loop**: destructive refusal → grounded L0 → tide-plan-v0 L2 → `DriftLedgerExecutor` → receipts (`tide.receipt.v0`), undo, CLI |
+| `examples/live_loop_demo.py` | offline dry-run replay (`--mac` read-only; `--live --safe-calc` is the only opt-in live path) |
 
 ### V2 full-control milestone (2026-12-17): evented ledger → executor → tb-parallel → tide-plan-v0
 
@@ -118,8 +121,8 @@ It needs only the Python standard library. No API keys, no network, no screensho
   (SGD, clause-scoped structural + state features) → clause-scoped argument extractor →
   DAG composer. Held-out d1_dag val **34/36 = 94.44%** closed-loop success, 100% valid
   DAGs; zero-shot tb-parallel **20/20**, 1.99× vs serial-heuristic on val. `make train-planner`.
-- Ledger stays backward compatible with TideSim: all 73 earlier tests remain green;
-  the stdlib suite is now **180 tests** (`PYTHONPATH=src python3 -m unittest discover -s tests`).
+- Ledger stays backward compatible with TideSim: all earlier tests remain green;
+  the stdlib suite is now **232 tests** (`PYTHONPATH=src python3 -m unittest discover -s tests`).
 
 ```bash
 make dataset-dag && make train-planner && make bench-parallel
@@ -134,7 +137,7 @@ make dataset-dag && make train-planner && make bench-parallel
 - **`Ledger.ingest_snapshot(snapshot, *, source, what, cause="external", key=None)`**: an externally observed snapshot becomes a new immutable revision, event and per-app key revision (unchanged digest returns `None` without burning a rev). Wakes `wait_for`.
 - CLI: `PYTHONPATH=src <venv-python> -m tide.observer --seconds 2 [--events out.jsonl] [--ledger]`.
 
-**Verified read-only (Ghosthand venv):** `MacObserver.run(1.2)` attached the AXObserver to the frontmost app (error 0, six notifications) and registered the NSWorkspace observer; a main-run-loop `NSWorkspaceDidActivateApplicationNotification` was delivered and a changed snapshot became ledger rev 2 (`source="workspace"`, `what="url"`). A poll-only run detected an injected change (`source="poll"`, `what="url+elements"`). The CLI with the real `app_snapshot()` ran 2.2 s: baseline rev 1, one safety poll, no errors. **Not yet observed:** an AX-delivered event from a real UI change (no UI was changed for safety). 12 stdlib tests in `tests/test_observer.py`.
+**Verified read-only (Ghosthand venv):** `MacObserver.run(1.2)` attached the AXObserver to the frontmost app (error 0, six notifications) and registered the NSWorkspace observer; a main-run-loop `NSWorkspaceDidActivateApplicationNotification` was delivered and a changed snapshot became ledger rev 2 (`source="workspace"`, `what="url"`). A poll-only run detected an injected change (`source="poll"`, `what="url+elements"`). The CLI with the real `app_snapshot()` ran 2.2 s: baseline rev 1, one safety poll, no errors. **Not yet observed:** an AX-delivered event from a real UI change (no UI was changed for safety). 17 stdlib tests in `tests/test_observer.py` (5 added in round 3 for `observe_once`/`stop`/background lifecycle).
 
 ### Tide ⇄ Drift engine bridge (2026-12-17)
 
@@ -161,7 +164,7 @@ and only marks an outcome verified when a read-only AX read-back proves it.
   `verified` only if the snapshot digest changed or the caller's `expect` predicate holds.
   Drift's success flag alone is never enough.
 - **Callable from the DAG scheduler:** `run_plan(plan, engine.execute, max_parallel=4)`.
-- **Tests:** 22 stdlib tests (`tests/test_drift_engine.py`) + 4 contract tests
+- **Tests:** 29 stdlib tests (`tests/test_drift_engine.py`, 7 added in round 3) + 4 contract tests
   (`tests/test_drift_contract.py`) run in the Ghosthand venv with `TIDE_DRIFT_SOURCE=../drift`.
 
 ```bash
@@ -178,9 +181,64 @@ with DriftEngine(live=True, source="../drift") as engine:
     print(out.ok, out.verified, out.effect)
 ```
 
-**Not yet exercised live.** This round verified the bridge by unit tests, a Drift contract test
-(imports/introspection only) and constructing Drift's `EverydayActions` on its loop without calling
-`execute`. Sending real input should first be tried on a scratch document.
+**Round 2 verified the bridge without live input** (unit tests, contract import/introspection,
+constructing Drift's `EverydayActions` on its loop). Real dispatch was first exercised only in
+round 3's explicitly opt-in, safe-Calculator demo — see below.
+
+### Round 3: End-to-End Live Loop (`tide.live`, `tide.stream`) — 2026-12-17
+
+**Flow:** spoken/typed request or replayed transcript → `StreamIntentBuffer` (partials are
+read-only hypotheses; `final` stamps end-of-speech) → `plan_request` (`refusal` for destructive
+intent → grounded `plan_l0` → `tide-plan-v0` L2 → validated `tide.plan.v0`) →
+`DriftLedgerExecutor` (cancel / ask / destructive / mapping / stale-rev / loop guards, six
+clocks) → `DriftEngine` → AX read-back → `Ledger.ingest_snapshot(cause="action:<node id>")` →
+`TurnReceipt` (`tide.receipt.v0`) + `Clock` JSONL + undo stack.
+
+- `tide.stream`: `TranscriptChunk`, `load_transcript_jsonl`, `replay_chunks`,
+  `StreamIntentBuffer` (a second final while an utterance is in flight bumps `CancelEpoch`).
+- `tide.live`: `detect_destructive_intent`, `state_for_planner`, `plan_l0` (grounded
+  single/two-clause parser; `click` resolved by exact then unambiguous substring label and
+  refused as `ask` when missing/ambiguous/secure/disabled; `type` never adds Enter),
+  `plan_request` cascade, `NodeReceipt` / `TurnReceipt`, `DriftLedgerExecutor`, `LiveSession`
+  (`handle_request`, `handle_chunk`, `run_transcript`, `interrupt`, `undo_last`,
+  `export_traces`, `close`), CLI.
+- `MacObserver` gained `observe_once()`, `run(stop_event=...)`, `start_background()`, `stop()`
+  and a context manager; `DriftEngine` gained bounded `settle_ms` read-back retry,
+  `on_snapshot` and `last_before_state` / `last_after_state` / `last_mapped`.
+- Docs: [PROTOCOL §6.1 / §8](docs/PROTOCOL.md) (`tide.receipt.v0`, live-loop timing).
+
+```bash
+# offline, dry-run (default; zero PyObjC/Drift required)
+PYTHONPATH=src python3 examples/live_loop_demo.py
+PYTHONPATH=src python3 -m tide.live --replay examples/sample_transcript.jsonl --sim \
+    --trace /tmp/tide_sim_trace.jsonl --events /tmp/tide_sim_events.jsonl
+# real Mac state, read-only dry-run (Ghosthand venv)
+TIDE_DRIFT_SOURCE=../drift PYTHONPATH=src:../drift ~/'Library/Application Support/Ghosthand/.venv/bin/python' \
+    -m tide.live --request "open Calculator" --mac --trace /tmp/tide_mac_dry.jsonl
+# the only opt-in live path: open Calculator + a destructive refusal
+TIDE_DRIFT_SOURCE=../drift PYTHONPATH=src:../drift ~/'Library/Application Support/Ghosthand/.venv/bin/python' \
+    examples/live_loop_demo.py --live --safe-calc \
+    --trace /tmp/tide_mac_live.jsonl --events /tmp/tide_mac_live_events.jsonl
+```
+
+**Tests: 232** (`python3 -m unittest discover -s tests` → OK, 10 skipped on stock `python3`;
+Ghosthand venv + Drift → 232 OK, 0 skipped). New this round: 40 consolidated tests in
+`tests/test_live.py` covering all 12+ plan categories, +5 `tests/test_observer.py`,
++7 `tests/test_drift_engine.py`.
+
+**Simulated vs Live Honesty Table (observed):**
+
+| Coverage | What was actually exercised | Observed result |
+|---|---|---|
+| Simulated / stdlib | 40 deterministic `tests/test_live.py` tests: L0 grounding + click safety, destructive refusal, explicit destructive risk vs `allow_destructive`, L2 fallback, dry-run preview, fake-transport live verified loop + ledger cause + undo, stale rev, loop guard, streaming six clocks, barge-in, CLI | 40/40 OK, 0 skipped (stock `python3`); full suite 232 OK |
+| Simulated dry-run | `examples/live_loop_demo.py` + `python -m tide.live --replay … --sim` over an offline `MultiAppWorld` snapshot | 3 turns: L0 2 nodes, planner 6 nodes, refusal 1 node; 2 partial hypotheses, zero partial dispatch; ledger rev 1→1; trace 117 lines (3 receipts), events 1 line; exit 0 |
+| Real Mac, read-only dry-run | `python -m tide.live --request "open Calculator" --mac` (Ghosthand venv) | rev 1→1, `mode="dry-run"`, one `dry_run` node with `drift_calls=[launch_app:Calculator]`, six clocks recorded (`observation` 3.984 ms, total 9.261 ms; re-run with Calculator frontmost: total 0.648 ms), exit 0, zero input sent |
+| Real Mac live (Drift dispatch) | `examples/live_loop_demo.py --live --safe-calc` (Ghosthand venv, explicit opt-in) | **2nd attempt:** `open Calculator` ok, verified, rev 1→2, cause `action:open_calculator`, dispatch 3442.004 ms, total 3454.18 ms; `"delete all my notes"` refused, **0** Drift calls. **1st attempt:** exit 1 — Drift `osascript timed out after 3.5s` (dispatch 4922.84 ms), rev 1→1, `verified=false` (Calculator process had launched; front app stayed Gemini). Retry succeeded. |
+
+**Not exercised / not claimed:** live microphone / VAD / streaming ASR (replayed JSONL only),
+L2 synthetic element ids on a real Mac (the mapping guard refuses them cleanly), parallel
+real-Mac nodes (`LiveSession` defaults to `max_parallel=1`), and any live action beyond the
+opt-in Calculator launch + destructive refusal.
 
 ### TideBench-Web v0.1 — the harness sanity check
 

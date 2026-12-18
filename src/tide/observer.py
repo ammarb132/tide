@@ -189,6 +189,9 @@ class MacObserver:
         self.counts = {"ax": 0, "workspace": 0, "poll": 0}
         self.last_error: str | None = None
         self._snapshots_seen = 0
+        self._stop_event: threading.Event | None = None
+        self._thread: threading.Thread | None = None
+        self._bg_stats: dict | None = None
 
     # -- state ---------------------------------------------------------------
     def _take_snapshot(self) -> dict:
@@ -226,9 +229,24 @@ class MacObserver:
             self._snapshots_seen += 1
         return ev
 
+    def observe_once(self, source: str = "poll") -> dict | None:
+        """Take one synchronous snapshot through the same tracker/ledger path.
+
+        Used by the live loop for a baseline or a clean post-action read.  The
+        snapshot is deduped by ``SnapshotTracker``; an unchanged snapshot
+        returns ``None`` and never burns a ledger revision.
+        """
+        return self._observe(source)
+
     # -- run loop ------------------------------------------------------------
-    def run(self, seconds: float | None = None) -> dict:
-        """Block for ``seconds`` (or until interrupted) and return run stats."""
+    def run(self, seconds: float | None = None, *,
+            stop_event: threading.Event | None = None) -> dict:
+        """Block for ``seconds`` (or until interrupted) and return run stats.
+
+        ``stop_event`` lets a caller stop a foreground or background run within
+        one 50 ms run-loop tick.  ``run(seconds=...)`` stays backwards
+        compatible.
+        """
         try:
             import AppKit
             import ApplicationServices as AX
@@ -318,6 +336,8 @@ class MacObserver:
 
         try:
             while True:
+                if stop_event is not None and stop_event.is_set():
+                    break
                 now = time.monotonic()
                 if deadline is not None and now >= deadline:
                     break
@@ -350,6 +370,61 @@ class MacObserver:
             "ledger_rev": None if self.ledger is None else self.ledger.rev,
             "last_error": self.last_error,
         }
+
+    # -- background lifecycle ------------------------------------------------
+    def start_background(self) -> threading.Thread:
+        """Start ``run(seconds=None)`` on a daemon thread; returns the thread."""
+        if self._thread is not None and self._thread.is_alive():
+            return self._thread
+        stop_event = threading.Event()
+        self._stop_event = stop_event
+        self._bg_stats = None
+
+        def _runner() -> None:
+            try:
+                self._bg_stats = self.run(seconds=None, stop_event=stop_event)
+            except BaseException as e:  # keep a failure readable from stop()
+                self.last_error = f"background observer failed: {type(e).__name__}: {e}"
+                self._bg_stats = {
+                    "seconds": 0.0,
+                    "ax_attached": False,
+                    "workspace_attached": False,
+                    "counts": dict(self.counts),
+                    "snapshots": self.tracker.snapshots,
+                    "events": self.tracker.events,
+                    "ledger_rev": None if self.ledger is None else self.ledger.rev,
+                    "last_error": self.last_error,
+                }
+
+        thread = threading.Thread(target=_runner, name="tide-mac-observer", daemon=True)
+        self._thread = thread
+        thread.start()
+        return thread
+
+    def stop(self, timeout: float = 2.0) -> dict | None:
+        """Stop a background run; returns its stats or ``None`` if never started."""
+        thread = self._thread
+        if thread is None:
+            return None
+        stop_event = self._stop_event
+        if stop_event is not None:
+            stop_event.set()
+        if thread.is_alive():
+            thread.join(timeout)
+        stats = self._bg_stats
+        if thread.is_alive():
+            # Timed out joining: keep the handle so a later stop() can retry.
+            return stats
+        self._thread = None
+        self._stop_event = None
+        return stats
+
+    def __enter__(self) -> "MacObserver":
+        return self
+
+    def __exit__(self, *exc) -> bool:
+        self.stop()
+        return False
 
 
 def main(argv: list[str] | None = None) -> int:

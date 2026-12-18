@@ -173,6 +173,84 @@ class ObserverPlumbingTests(unittest.TestCase):
     def test_availability_probe_is_bool(self):
         self.assertIn(mac_observer_available(), (True, False))
 
+    def test_observe_once_is_public_baseline_dedupe_change_chain(self):
+        box = [S1, copy.deepcopy(S1), S2]
+        led = Ledger()
+        obs = MacObserver(ledger=led, snapshot_fn=lambda: box.pop(0))
+        e1 = obs.observe_once("poll")
+        self.assertEqual(e1["what"], "baseline")
+        self.assertEqual(led.rev, 1)
+        self.assertIsNone(obs.observe_once("poll"))
+        self.assertEqual(led.rev, 1)
+        e3 = obs.observe_once("action")
+        self.assertIsNotNone(e3)
+        self.assertEqual(led.rev, 2)
+        self.assertEqual(led.events(0)[-1]["source"], "action")
+        self.assertEqual(obs.tracker.events, 2)
+        self.assertEqual(obs.tracker.snapshots, 3)
+
+
+class _FakeLoopObserver(MacObserver):
+    """A run() stand-in that speaks the stop_event contract without PyObjC."""
+
+    def run(self, seconds=None, *, stop_event=None):
+        started = time.monotonic()
+        self.observe_once("poll")
+        while not (stop_event is not None and stop_event.is_set()):
+            time.sleep(0.005)
+        return {
+            "seconds": round(time.monotonic() - started, 3),
+            "ax_attached": False,
+            "workspace_attached": False,
+            "counts": dict(self.counts),
+            "snapshots": self.tracker.snapshots,
+            "events": self.tracker.events,
+            "ledger_rev": None if self.ledger is None else self.ledger.rev,
+            "last_error": self.last_error,
+        }
+
+
+class LifecycleTests(unittest.TestCase):
+    def test_stop_without_start_is_none_and_needs_no_pyobjc(self):
+        obs = MacObserver(snapshot_fn=lambda: dict(S1))
+        self.assertIsNone(obs.stop())
+
+    def test_context_manager_stops_cleanly_without_starting(self):
+        with MacObserver(snapshot_fn=lambda: dict(S1)) as obs:
+            self.assertIsInstance(obs, MacObserver)
+        self.assertIsNone(obs.stop())
+
+    def test_background_thread_stops_within_one_tick_and_returns_stats(self):
+        box = [S1, copy.deepcopy(S1), S2]
+        led = Ledger()
+        obs = _FakeLoopObserver(ledger=led, snapshot_fn=lambda: box.pop(0))
+        thread = obs.start_background()
+        self.assertTrue(thread.daemon)
+        self.assertEqual(thread.name, "tide-mac-observer")
+        self.assertIs(obs.start_background(), thread)  # idempotent while alive
+        deadline = time.monotonic() + 2.0
+        while led.rev < 1 and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertEqual(led.rev, 1)
+        stats = obs.stop(timeout=2.0)
+        self.assertIsInstance(stats, dict)
+        self.assertEqual(stats["events"], 1)
+        self.assertFalse(thread.is_alive())
+        self.assertIsNone(obs.stop())  # already stopped
+
+    def test_context_manager_stops_a_background_thread(self):
+        observed = []
+        obs = _FakeLoopObserver(snapshot_fn=lambda: dict(S1))
+        with obs as session:
+            session.start_background()
+            deadline = time.monotonic() + 2.0
+            while session.tracker.events < 1 and time.monotonic() < deadline:
+                time.sleep(0.005)
+            self.assertGreaterEqual(session.tracker.events, 1)
+        self.assertFalse(session._thread is not None and session._thread.is_alive())
+        observed.append(True)
+        self.assertEqual(observed, [True])
+
 
 if __name__ == "__main__":
     unittest.main()

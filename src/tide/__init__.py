@@ -42,6 +42,28 @@ def __getattr__(name: str):
         from . import observer
 
         return getattr(observer, name)
+    if name in (
+        "LiveSession",
+        "DriftLedgerExecutor",
+        "TurnReceipt",
+        "NodeReceipt",
+        "plan_request",
+        "plan_l0",
+        "detect_destructive_intent",
+        "state_for_planner",
+    ):
+        from . import live
+
+        return getattr(live, name)
+    if name in (
+        "TranscriptChunk",
+        "StreamIntentBuffer",
+        "load_transcript_jsonl",
+        "replay_chunks",
+    ):
+        from . import stream
+
+        return getattr(stream, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
@@ -78,5 +100,17 @@ __all__ = [
     "map_action",
     "MacObserver",
     "SnapshotTracker",
+    "LiveSession",
+    "DriftLedgerExecutor",
+    "NodeReceipt",
+    "TurnReceipt",
+    "plan_request",
+    "plan_l0",
+    "detect_destructive_intent",
+    "state_for_planner",
+    "TranscriptChunk",
+    "StreamIntentBuffer",
+    "load_transcript_jsonl",
+    "replay_chunks",
     "__version__",
 ]
