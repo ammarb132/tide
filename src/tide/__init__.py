@@ -201,6 +201,17 @@ def __getattr__(name: str):
 
         return getattr(stream_intent, name)
     if name in (
+        "PlanSelectorV0",
+        "SelectionResult",
+        "SELECTOR_MODES",
+        "SELECTOR_SCHEMA",
+        "load_selector",
+        "DEFAULT_SELECTOR_MODEL_PATH",
+    ):
+        from . import selector
+
+        return getattr(selector, name)
+    if name in (
         "CriticV0",
         "CriticDecision",
         "CRITIC_MODES",
@@ -408,4 +419,10 @@ __all__ = [
     "dedupe_records",
     "dedupe_pairs",
     "audit_flywheel_dir",
+    "PlanSelectorV0",
+    "SelectionResult",
+    "SELECTOR_MODES",
+    "SELECTOR_SCHEMA",
+    "load_selector",
+    "DEFAULT_SELECTOR_MODEL_PATH",
 ]

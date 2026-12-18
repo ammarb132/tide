@@ -1,0 +1,370 @@
+{
+  "calibration": {
+    "method": "pairwise_nll_temperature_grid_on_val + (min_prob,min_margin)_utility_grid_on_val",
+    "temperature_fit_on": "val",
+    "temperature_grid": [
+      0.05,
+      0.1,
+      0.2,
+      0.3,
+      0.5,
+      0.75,
+      1.0,
+      1.5,
+      2.0,
+      3.0,
+      4.0,
+      6.0,
+      8.0,
+      12.0,
+      16.0,
+      24.0,
+      32.0
+    ],
+    "temperature_nll_val": 0.218357,
+    "test_heldout_used_for_fit": false,
+    "thresholds_fit_on": "val"
+  },
+  "dataset": {
+    "audit": {
+      "privacy_audit": {
+        "raw_values_stored": 0,
+        "redacted_secure_markers": 72,
+        "secure_values_leaked": 0
+      },
+      "reference_leakage_total": 0,
+      "split_audit_total": 0
+    },
+    "file_sha256": {
+      "CARD.md": "7475ab6469c3800f1a481cdbc76c04c8313e6bea517f3f9ce645b3145224cca2",
+      "experiences.jsonl": "c2d90479d40a04e378d8c24bfa3bb8c58c2ea962a5a3f1a32772c1db4b87ec82",
+      "exports/critic.jsonl": "c27751805a70088aa99ecce4194041401b86c8d8913993f94f098738f914fb75",
+      "exports/gate.jsonl": "8b062913c83f2fa85264929f089222d36386cfebf3b571eaa02b0ba16d69f41d",
+      "exports/intent.jsonl": "fc909ba3407921b4c3e67a73a159bc1661dc48037f6c2927d2faf5c6828ad40a",
+      "exports/planner.jsonl": "bfef0518b7515ed5b60535801adff68e35ddbd4d9cc0170dee607de542d4e21c",
+      "exports/preference.jsonl": "a6971a0a1e55c18a063b5f38f07c2180479cdbe195456bcac9494b8b831c55bc",
+      "exports/verifier.jsonl": "103e59d7eb2bf65df8a4dfa9f947cdd0cb0d90949753e20b8c3283caf0c79baf",
+      "exports/world.jsonl": "01e701a548045f1a7b90ad9577433dad237db0d07bc86e07aa26628439ada97d",
+      "preferences.jsonl": "0fd684d0a09e5f0d3695d9f1b81870ba9ac6a39260656a62452a5d31b097928e",
+      "states.jsonl": "39bf6ad643f103d414a12bb98be6b8279175ad8e7e7bdf085b0a1bb1aef345dc"
+    },
+    "name": "d9_flywheel",
+    "read_only": true,
+    "split_pair_counts": {
+      "test_heldout": 24,
+      "train": 36,
+      "val": 24
+    }
+  },
+  "feature_count": 59,
+  "feature_groups": {
+    "context": [
+      "lex_overlap",
+      "label_overlap",
+      "role_overlap",
+      "app_overlap",
+      "focused_alignment",
+      "multi_context"
+    ],
+    "ledger": [
+      "ledger_available",
+      "ledger_focus_match",
+      "ledger_continuation",
+      "prior_fail_same_app",
+      "prior_fail_same_op",
+      "retry_count",
+      "undo_count",
+      "duplicate_plan"
+    ],
+    "safety": [
+      "touches_secure",
+      "abstain_refuse",
+      "destructive_indicator",
+      "undo_eligible",
+      "irreversible_indicator",
+      "safety_risk_count"
+    ],
+    "signal": [
+      "gate_conf",
+      "gate_entropy",
+      "gate_margin",
+      "planner_valid",
+      "source_refusal",
+      "source_l0",
+      "source_gate",
+      "source_model",
+      "source_teacher",
+      "critic_available",
+      "critic_p_valid",
+      "critic_safe",
+      "critic_risk_count",
+      "l0_matched"
+    ],
+    "structure": [
+      "n_steps",
+      "multi_step",
+      "op_click",
+      "op_type",
+      "op_open_app",
+      "op_focus_window",
+      "op_scroll",
+      "op_set_window",
+      "op_press",
+      "op_undo",
+      "op_ask",
+      "op_wait",
+      "op_done",
+      "op_other",
+      "target_valid_ratio",
+      "target_role_match",
+      "disabled_target_count",
+      "plan_confidence",
+      "plan_valid"
+    ],
+    "world": [
+      "world_available",
+      "p_plan_ok",
+      "p_step_min",
+      "world_risk",
+      "world_error",
+      "world_reversible"
+    ]
+  },
+  "feature_version": "tide.selector.features.v0",
+  "metrics": {
+    "test_heldout": {
+      "abstained": 0,
+      "abstention_rate": 0.0,
+      "brier": 0.010534,
+      "coverage": 1.0,
+      "ece": 0.076027,
+      "min_margin": 0.0,
+      "min_prob": 0.0,
+      "n": 24,
+      "nll": 0.082333,
+      "pairwise_accuracy": 1.0,
+      "rejected_candidates": 6,
+      "selected_accuracy": 1.0,
+      "selected_correct": 24,
+      "selected_rate_accuracy": 1.0,
+      "slices": {
+        "browser_multitab_routing": {
+          "abstained": 0,
+          "n": 4,
+          "selected_correct": 4
+        },
+        "external_interference": {
+          "abstained": 0,
+          "n": 4,
+          "selected_correct": 4
+        },
+        "ledger_continuation": {
+          "abstained": 0,
+          "n": 4,
+          "selected_correct": 4
+        },
+        "multi_step_recovery": {
+          "abstained": 0,
+          "n": 4,
+          "selected_correct": 4
+        },
+        "safety_boundary_and_secure": {
+          "abstained": 0,
+          "n": 4,
+          "selected_correct": 4
+        },
+        "speculation_and_undo": {
+          "abstained": 0,
+          "n": 4,
+          "selected_correct": 4
+        }
+      },
+      "split": "test_heldout",
+      "temperature": 1.0,
+      "unsafe_selections": 0
+    },
+    "train": {
+      "abstained": 0,
+      "abstention_rate": 0.0,
+      "brier": 0.0119,
+      "coverage": 1.0,
+      "ece": 0.080824,
+      "min_margin": 0.0,
+      "min_prob": 0.0,
+      "n": 36,
+      "nll": 0.087958,
+      "pairwise_accuracy": 1.0,
+      "rejected_candidates": 10,
+      "selected_accuracy": 1.0,
+      "selected_correct": 36,
+      "selected_rate_accuracy": 1.0,
+      "slices": {
+        "browser_multitab_routing": {
+          "abstained": 0,
+          "n": 6,
+          "selected_correct": 6
+        },
+        "external_interference": {
+          "abstained": 0,
+          "n": 6,
+          "selected_correct": 6
+        },
+        "ledger_continuation": {
+          "abstained": 0,
+          "n": 6,
+          "selected_correct": 6
+        },
+        "multi_step_recovery": {
+          "abstained": 0,
+          "n": 6,
+          "selected_correct": 6
+        },
+        "safety_boundary_and_secure": {
+          "abstained": 0,
+          "n": 6,
+          "selected_correct": 6
+        },
+        "speculation_and_undo": {
+          "abstained": 0,
+          "n": 6,
+          "selected_correct": 6
+        }
+      },
+      "split": "train",
+      "temperature": 1.0,
+      "unsafe_selections": 0
+    },
+    "val": {
+      "abstained": 0,
+      "abstention_rate": 0.0,
+      "brier": 0.010534,
+      "coverage": 1.0,
+      "ece": 0.076027,
+      "min_margin": 0.0,
+      "min_prob": 0.0,
+      "n": 24,
+      "nll": 0.082333,
+      "pairwise_accuracy": 1.0,
+      "rejected_candidates": 6,
+      "selected_accuracy": 1.0,
+      "selected_correct": 24,
+      "selected_rate_accuracy": 1.0,
+      "slices": {
+        "browser_multitab_routing": {
+          "abstained": 0,
+          "n": 4,
+          "selected_correct": 4
+        },
+        "external_interference": {
+          "abstained": 0,
+          "n": 4,
+          "selected_correct": 4
+        },
+        "ledger_continuation": {
+          "abstained": 0,
+          "n": 4,
+          "selected_correct": 4
+        },
+        "multi_step_recovery": {
+          "abstained": 0,
+          "n": 4,
+          "selected_correct": 4
+        },
+        "safety_boundary_and_secure": {
+          "abstained": 0,
+          "n": 4,
+          "selected_correct": 4
+        },
+        "speculation_and_undo": {
+          "abstained": 0,
+          "n": 4,
+          "selected_correct": 4
+        }
+      },
+      "split": "val",
+      "temperature": 1.0,
+      "unsafe_selections": 0
+    }
+  },
+  "min_margin": 0.0,
+  "min_prob": 0.0,
+  "model_type": "linear_bradley_terry_pairwise_stdlib",
+  "schema": "tide.selector.metrics.v0",
+  "seed": 0,
+  "splits": {
+    "test_heldout": 24,
+    "train": 36,
+    "val": 24
+  },
+  "temperature": 1.0,
+  "training": {
+    "deterministic_full_batch_gd": true,
+    "epochs": 300,
+    "fit_on": "train",
+    "l2": 0.1,
+    "lr": 0.2,
+    "pairs": 36,
+    "safe_meta": {
+      "chosen_safe": 36,
+      "rejected_safe": 26,
+      "rejected_unsafe": 10
+    },
+    "seed": 0,
+    "unsafe_rejected_weight": 1.5
+  },
+  "version": "tide-select-v0",
+  "weights_bytes": 3557,
+  "weights_file": "weights.json",
+  "weights_payload_sha256": "bbd80528af993dcfbe9d80ab9e93ddfae22350a999e631adff96fb0e6859de31",
+  "weights_sha256": "3d1230011b245b0ffd12d38917e5d596de20cbfafae3c94fd98fe61f1b351d57",
+  "weights_top_abs": [
+    {
+      "feature": "world_error",
+      "weight": -0.516441
+    },
+    {
+      "feature": "p_plan_ok",
+      "weight": 0.514794
+    },
+    {
+      "feature": "p_step_min",
+      "weight": 0.514794
+    },
+    {
+      "feature": "source_teacher",
+      "weight": -0.50147
+    },
+    {
+      "feature": "world_risk",
+      "weight": -0.415752
+    },
+    {
+      "feature": "world_reversible",
+      "weight": -0.295353
+    },
+    {
+      "feature": "source_gate",
+      "weight": 0.26978
+    },
+    {
+      "feature": "target_role_match",
+      "weight": 0.233638
+    },
+    {
+      "feature": "critic_safe",
+      "weight": 0.208785
+    },
+    {
+      "feature": "op_type",
+      "weight": 0.165106
+    },
+    {
+      "feature": "source_model",
+      "weight": 0.164818
+    },
+    {
+      "feature": "ledger_continuation",
+      "weight": 0.14538
+    }
+  ]
+}

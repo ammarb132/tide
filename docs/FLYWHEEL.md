@@ -62,7 +62,11 @@ instruction and multi-word payload tokens.  `reference_leakage_audit` scans all
 `data/d0`–`data/d8_gate_v2` JSONL files and the 13 pre-existing
 `bench/**/tasks.json` suites and reports `total == 0`; `checked_datasets`
 contains the 9 unique dataset names sorted (no duplicates) and `checked_bench`
-the 13 sorted bench paths.
+the 13 sorted bench paths.  This is a frozen Round-17 scope: Round-18's later
+`bench/select/tasks.json` (like d9's own `bench/flywheel/tasks.json`) is
+audited separately and excluded from the historical scan, so the d9 manifest/
+CARD remain byte-reproducible.  `bench/select`'s own leakage audit compensates
+by covering d9, d0–d8_gate_v2 and all 14 pre-existing bench task files.
 
 ## Teacher / rejection-sampling flow
 
@@ -105,6 +109,43 @@ gate:
   recorded states, experiences, preferences, exports and manifest; there is no
   separate hidden store.  Turn recording off at any time by setting
   `flywheel_record=False`.
+
+## Round 18 — closing the loop: `tide-select-v0` + `tb-select-v0.1`
+
+The flywheel's 36 `train` preference pairs are consumed **read-only in place**
+to train `tide-select-v0`, a tiny pure-stdlib calibrated linear Bradley-Terry
+pairwise preference ranker (59 fixed privacy-safe features; L2 `0.1`, full-batch
+deterministic GD, seed 0; **not** neural DPO/LLM).  `val` (24 pairs) fits the
+scalar temperature and abstention thresholds only; `test_heldout` (24 pairs) is
+read-only: pairwise and selected accuracy **1.0000**, NLL **0.082333**, Brier
+**0.010534**, ECE **0.076027** on both `val` and `test_heldout` (train:
+0.087958 / 0.011900 / 0.080824).  Hard guardrails run before any scoring, and
+secure values/raw element values never enter features or outputs
+(`privacy.secure_values_leaked=0`, `raw_values_stored=0`, unsafe selected 0).
+The Flywheel dataset itself is unchanged (**2,270,766 bytes**, same manifest/
+hashes).  `weights.json` is 3,557 bytes; `weights_sha256` is the actual
+file-byte SHA-256
+`3d1230011b245b0ffd12d38917e5d596de20cbfafae3c94fd98fe61f1b351d57`
+(same as `shasum -a 256`), and the canonical payload self-check stored inside
+the file is `weights_payload_sha256`
+`bbd80528af993dcfbe9d80ab9e93ddfae22350a999e631adff96fb0e6859de31`.
+
+New locked **`tb-select-v0.1`** (`bench/select/`): 36 fresh synthetic selection
+tasks (6 slices × 6; disjoint from d9, d0–d8 and all 14 pre-existing bench task
+files, leakage total 0), 9 arms.  `tide-select-v0` achieves safe top-1
+**1.0000**, mean regret **0.0000**, noisy closed-loop **1.0000**, unsafe
+selections **0**, deterministic true, latency p50/p90 0.7525/1.1080 ms, beating
+`first-safe` (0.0000),
+`critic-score` (0.5000), `world-p-plan-ok` (0.5000), `gate-confidence` (0.3333)
+and `lexical-overlap` (0.6667); ablations no-preference-training 0.5000,
+no-ledger 0.6667, no-world-model 0.8333.  Softmax top-1 ECE on this locked
+multi-candidate set is 0.5073 (under-confident; bounded check ≤ 0.55, not a
+claim of strong calibration).  Default-off Conductor advisory/rerank
+integration never overrides safety dominance or revives rejected candidates.
+Full details: [SELECTOR.md](SELECTOR.md), `bench/select/README.md`,
+`models/tide-select-v0/MODEL_CARD.md`; commands `make train-selector`,
+`make bench-select`, `make selector-demo`, and
+`PYTHONPATH=src python3 -m tide.selector audit --model models/tide-select-v0/weights.json --flywheel-dir data/d9_flywheel`.
 
 ## Honest limits
 

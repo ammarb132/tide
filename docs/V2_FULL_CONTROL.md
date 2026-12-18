@@ -608,3 +608,62 @@ Lookahead only reranks existing safe candidates; it never weakens `validate_acti
 `validate_plan_dict`, `deterministic_critic_check`, `CriticV0` Layer 1/2,
 `VerifierV0`, `Speculator` allowlist/inverse rules, `LedgerExecutor` guards,
 dry-run default, or the no-built-in-TTS policy.
+
+---
+
+## Round 18 — `tide-select-v0` (preference selector) + `tb-select-v0.1`
+
+**What landed (additive, pure stdlib, default off).** `src/tide/selector.py`
+implements a tiny **linear Bradley-Terry pairwise preference ranker**
+(`SELECTOR_MODES=("off","advisory","rerank")`, 59 fixed numeric privacy-safe
+features across structure/safety/signal/ledger/world/context, exact ablation
+masks) with hard guardrails before scoring (schema/plan validity,
+destructive/unconfirmed, secure raw/target, disabled target,
+`deterministic_critic_check`) and schema+SHA-256 verified weights.  Trained
+only on `d9_flywheel` `train` 36 pairs, calibrated only on `val` 24 pairs,
+read-only `test_heldout` 24 pairs: pairwise/selected accuracy 1.0; val/test
+NLL 0.082333, Brier 0.010534, ECE 0.076027 (train 0.087958/0.011900/0.080824).
+`models/tide-select-v0/weights.json` 3,557 bytes; `weights_sha256` is the
+actual file-byte SHA-256 (`3d1230011b245b0ffd12d38917e5d596de20cbfafae3c94fd98fe61f1b351d57`,
+same as `shasum -a 256`), and `weights_payload_sha256`
+(`bbd80528af993dcfbe9d80ab9e93ddfae22350a999e631adff96fb0e6859de31`) is the
+canonical payload self-check stored inside the file.  T=1.0, min_prob=0.0,
+min_margin=0.0; byte-identical regeneration at different path lengths; secure
+leaks/raw values 0.
+
+**Conductor (additive, default off):** `tide-select-v0` registered in probe;
+`ConductorConfig.selector="off"` / `selector_model=None` validated;
+`CascadeDecision.selector` and `TurnReceipt.selector` omitted when `None`
+(default receipts/cascade byte-shape unchanged, zero selector work).
+Advisory scores the deterministic-safe valid pool and keeps the plan; rerank
+adopts a non-abstained safe preferred plan from that pool or falls back, after
+Stage 0 safety and Rules 1–4 critic/world dominance, never overriding safety
+refusals or reviving rejected candidates; CLI `--selector/--selector-model`.
+`src/tide/generate_flywheel.py`'s reference audit is the frozen Round-17 d9
+scope (the 13 bench task files named in its manifest).  It excludes the later
+`bench/select/tasks.json` (and, since Round 17, its own
+`bench/flywheel/tasks.json`) so the locked d9 manifest/CARD stay
+byte-reproducible without touching `data/d9_flywheel`; the exclusion is
+narrow.  The selector suite's own leakage audit still covers d9, d0–d8 and
+all 14 pre-existing bench task files (total 0).
+
+**Locked `tb-select-v0.1`** (`bench/select/`): 36 fresh synthetic tasks (6
+challenge slices × 6; 162 candidates; leakage 0 vs d9, d0–d8, 14 pre-existing
+bench task files), 9 arms.  Run of record (`bench/select/out` 80,014 bytes <
+300 KB, runtime 1.44 s, all criteria true): tide-select-v0 safe top-1
+**1.0000**, mean regret **0.0000**, pairwise ordering **0.9286**, noisy
+closed-loop **1.0000**, unsafe selections **0**, coverage 1.0, ECE/Brier/NLL
+0.5073/0.2731/0.7375, deterministic true, best-of-5 CPU latency p50/p90
+0.7525/1.1080 ms (≤10 ms threshold).  Heuristic baselines safe top-1:
+critic 0.5000, world 0.5000, gate 0.3333, lexical 0.6667, first-safe 0.0000; all
+unsafe 0.  Ablations: no-preference-training 0.5000, no-ledger 0.6667,
+no-world-model 0.8333.
+
+**Honest limits:** tiny linear stdlib preference ranker — not neural DPO, an
+LLM, RLHF, or a generative planner; synthetic deterministic worlds and tiny
+simulator only (no live macOS AX/Chromium/ASR); softmax top-1 ECE on the locked
+benchmark is 0.5073 (under-confident; bounded criterion ≤0.55, not strong
+calibration).  It ranks/abstains only within the already-safe candidate pool.
+Details: `docs/SELECTOR.md`, `bench/select/README.md`,
+`models/tide-select-v0/MODEL_CARD.md`; tests `tests/test_selector.py` (30
+tests, 0 skips).

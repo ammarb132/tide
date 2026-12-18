@@ -2,7 +2,7 @@
 
 **An open, state-first computer-control protocol, benchmark and model family.**
 
-> **Status: Phase 0–1 + V2 full-control milestone.** Working protocol, simulator, TideBench-Web v0.1 (30 tasks), tide-d0 dataset, tide-gate v0 + tide-gate-web v0, d1-2B baseline, read-only macOS state, and the V2 stack: evented multi-surface world ledger → DAG executor → tb-parallel-v0.1 → tide-d1-dag-v0 → tide-plan-v0, wired end-to-end through `tide.live` / `tide.stream` / `tide.voice` (dry-run default), plus round-6 streaming-partial speculation with verified undo receipts (`tb-speculation-v0.1`), round-7 full-duplex local voice output (`tide.speak`, quiet by default), round-8 stdlib ledger-delta candidate gate (`tide-gate-v1`, `tb-gate-paraphrase-v0.1`), and round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-verifier-v0.1`), and round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.0`, pure stdlib over synthetic deterministic worlds — not a neural LLM/SFT planner), and **round-11 Tide Conductor** (`tide.conductor`: one safe-by-default profile/cascade/confirmation/multi-world/voice orchestrator + unified CLI, `tb-conductor-v0.1` 25/25 full & strict vs 9/25 legacy, all_true).
+> **Status: Phase 0–1 + V2 full-control milestone.** Working protocol, simulator, TideBench-Web v0.1 (30 tasks), tide-d0 dataset, tide-gate v0 + tide-gate-web v0, d1-2B baseline, read-only macOS state, and the V2 stack: evented multi-surface world ledger → DAG executor → tb-parallel-v0.1 → tide-d1-dag-v0 → tide-plan-v0, wired end-to-end through `tide.live` / `tide.stream` / `tide.voice` (dry-run default), plus round-6 streaming-partial speculation with verified undo receipts (`tb-speculation-v0.1`), round-7 full-duplex local voice output (`tide.speak`, quiet by default), round-8 stdlib ledger-delta candidate gate (`tide-gate-v1`, `tb-gate-paraphrase-v0.1`), and round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-verifier-v0.1`), and round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.0`, pure stdlib over synthetic deterministic worlds — not a neural LLM/SFT planner), and **round-11 Tide Conductor** (`tide.conductor`: one safe-by-default profile/cascade/confirmation/multi-world/voice orchestrator + unified CLI, `tb-conductor-v0.1` 25/25 full & strict vs 9/25 legacy, all_true), plus rounds 12–17 streaming intent, verifier/gate-v2/world-model/flywheel artifacts, and **round-18 `tide-select-v0`** (tiny calibrated stdlib linear Bradley-Terry preference selector, default off in the Conductor, locked `tb-select-v0.1` all criteria true; see [docs/SELECTOR.md](docs/SELECTOR.md)).
 
 Tide is the answer to one question: *can a small, local model reliably do what you ask on your Mac,
 prove it happened, and feel instant — without a screenshot, a cloud call, or a chat reply?*
@@ -35,6 +35,70 @@ validate_action({"op": "click", "x": 10, "y": 20})  # ['raw coordinates are not 
 Everything is JSON. There is no raw-coordinate action and no auto-submit. `type` never presses Enter.
 `element_id` is revalidated against the live snapshot before dispatch. `verified:false` is a first-class
 result — an action that can't be read back is not a success.
+
+## Round 18 — `tide-select-v0` calibrated preference selector + `tb-select-v0.1` (2026-12-18)
+
+**Additive, pure stdlib, default off, no commits.**
+- `src/tide/selector.py`: `SELECTOR_SCHEMA="tide.selector.weights.v0"`,
+  `SELECTOR_MODES=("off","advisory","rerank")`, 59 fixed privacy-safe numeric
+  features in 6 groups (`structure`, `safety`, `signal`, `ledger`, `world`,
+  `context`), exact ablation masks `no-ledger` / `no-world-model` /
+  `no-preference-training`.  Hard guardrails (`check_candidate_guardrails`:
+  schema/plan validity, destructive/unconfirmed, secure raw/target, disabled,
+  `deterministic_critic_check`) run before any scoring; unsafe candidates are
+  never scored/selected.  `PlanSelectorV0` is a tiny **linear Bradley-Terry
+  pairwise preference ranker** (full-batch deterministic GD `lr=0.2`,
+  `epochs=300`, `L2=0.1`, seed 0) — **not** neural DPO/LLM.  Val-only scalar
+  temperature + `(min_prob,min_margin)` calibration (selected `T=1.0`,
+  `min_prob=0.0`, `min_margin=0.0`); schema+payload+file SHA-256 verified
+  load/save (`ValueError` on missing/corrupt/mismatch); privacy-safe numeric
+  features/outputs.  CLI `train` / `eval` / `audit`.
+- `models/tide-select-v0/`: `weights.json` **3,557 bytes** (< 25,000 cap),
+  `weights_sha256` (exact file bytes, `shasum -a 256`)
+  `3d1230011b245b0ffd12d38917e5d596de20cbfafae3c94fd98fe61f1b351d57`; canonical
+  payload self-check `weights_payload_sha256`
+  `bbd80528af993dcfbe9d80ab9e93ddfae22350a999e631adff96fb0e6859de31`;
+  `metrics.json`; `MODEL_CARD.md`.  Fit strictly on `train` 36 pairs; calibrated
+  strictly on `val` 24 pairs; read-only `test_heldout` 24 pairs: pairwise acc
+  **1.0000**, selected acc **1.0000**, NLL/Brier/ECE train
+  0.087958/0.011900/0.080824, val and test_heldout
+  0.082333/0.010534/0.076027; privacy secure leaks 0, raw values 0, unsafe
+  selected 0.  Two retrains at different path lengths byte-identical; no
+  `0x`/generator/abs paths.
+- `bench/select/` locked **`tb-select-v0.1`**: fresh deterministic synthetic
+  36 tasks (6 slices × 6, 162 candidates), zero leakage vs d9, d0–d8 and all 14
+  pre-existing bench task files (the 13 in d9's frozen audit plus
+  bench/flywheel; scenario IDs/utterances/normalized instructions 0); arms
+  tide-select-v0 + 5 heuristic baselines (`critic-score`, `world-p-plan-ok`,
+  `gate-confidence`, `lexical-overlap`, `first-safe`) + 3 ablations.
+  Run of record (`bench/select/out` **80,014 bytes** < 300 KB, runtime **1.44 s**
+  < 10 s, `criteria.all_true=true`): tide-select-v0 safe top-1 **1.0000**,
+  mean regret **0.0000**, pairwise ordering **0.9286**, noisy closed-loop
+  **1.0000**, unsafe **0**, abstain 0, ECE/Brier/NLL
+  0.5073/0.2731/0.7375, deterministic true, latency p50/p90
+  **0.7525/1.1080 ms** (best-of-5 CPU ns, GC paused, 1 warm-up).  Baselines:
+  critic 0.5000 / world 0.5000 / gate 0.3333 / lexical 0.6667 / first-safe
+  0.0000 safe top-1 (all unsafe 0); ablations no-preference-training 0.5000,
+  no-ledger 0.6667, no-world-model 0.8333.  Honest calibration note: softmax
+  top-1 confidence is under-confident on the locked multi-candidate suite
+  (ECE 0.5073); criterion is finite/bounded (≤0.55), not strong calibration.
+- Conductor integration additive/default-off: `tide-select-v0` in `_MODELS` /
+  probe; `ConductorConfig.selector="off"` + `selector_model=None` validated;
+  `CascadeDecision.selector` / `TurnReceipt.selector` omitted when `None`
+  (default off receipts/cascade byte-identical, zero selector work);
+  `ConductorCascade(selector_mode, selector)` runs advisory/rerank only over
+  the deterministic-safe valid pool after Stage 0 / Rules 1–4 / critic/world
+  dominance, never reviving rejected candidates or overriding safety refusals;
+  rerank adopts safe preferred plan or falls back; `TideConductor` loads model
+  only when selector != off; CLI `--selector` / `--selector-model`.
+- `tests/test_selector.py` **30 tests, 0 skips**; `examples/selector_v0_demo.py
+  --json`; Makefile `train-selector` / `bench-select` / `selector-demo`;
+  `docs/SELECTOR.md`, `bench/select/README.md`.
+- **Honest limits:** tiny 36/24/24 flywheel pairs and 59 features; synthetic
+  deterministic worlds/simulator only, no live macOS AX, real Chromium,
+  mic/ASR, or neural DPO/LLM training; benchmark authored after training and
+  exercises feature groups against single-signal heuristics — a diagnostic
+  held-out check, not proof of general real-world selector quality.
 
 ## Round 17 — verified-experience data engine: `tide.flywheel` + `tb-flywheel-v0.1` (2026-12-18)
 
@@ -836,7 +900,7 @@ Per-category raw accuracy for verifier-v0: `clean_verified` 1.0,
   wrong-target/wrong-text, benign other-surface external vs stale
   external-only, live additive receipts + dry-run/strict safety);
   Makefile adds `dataset-verifier`, `train-verifier`, `bench-verifier`,
-  `verifier-demo` (+ `.PHONY`); `tests/test_verifier.py` **27 tests, 0 skips**;
+  `verifier-demo` (+ `.PHONY`); `tests/test_verifier.py` **30 tests, 0 skips**;
   docs updated (`docs/PROTOCOL.md` §6.6, `docs/V2_FULL_CONTROL.md` Sprint 4
   verifier item checked).
 

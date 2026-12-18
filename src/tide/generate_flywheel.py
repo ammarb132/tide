@@ -1481,9 +1481,20 @@ def _reference_files(root: Path) -> tuple[list[Path], list[Path]]:
             data_files.append(f)
     bench_files: list[Path] = []
     bf = root / "bench" / "flywheel" / "tasks.json"
+    # Round-17's d9 reference audit is a FROZEN historical scope: the 13 bench
+    # task files named in its manifest (all pre-d9 suites).  It already
+    # excludes bench/flywheel/tasks.json, the benchmark added alongside d9 and
+    # audited separately.  Round-18's locked bench/select/tasks.json is also a
+    # later held-out suite, created after d9; excluding just that new file
+    # keeps the d9 manifest/CARD hashes byte-reproducible without touching d9.
+    # This is not leak suppression: bench/select's own leakage audit scans
+    # d9_flywheel, d0..d8_gate_v2 and all 14 pre-existing bench task files
+    # (the 13 in this frozen scope plus bench/flywheel) and requires total 0.
+    # Do not add any other exclusion here.
+    sel = root / "bench" / "select" / "tasks.json"
     for p in sorted((root / "bench").glob("**/tasks.json")):
-        if p.resolve() == bf.resolve():
-            continue  # the new held-out benchmark is audited separately
+        if p.resolve() in (bf.resolve(), sel.resolve()):
+            continue  # audited separately; never retroactively part of d9
         bench_files.append(p)
     return data_files, bench_files
 
