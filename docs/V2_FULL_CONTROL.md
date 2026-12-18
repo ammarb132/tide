@@ -349,7 +349,7 @@ d1_dag val 94.44%, zero-shot tb-parallel 20/20). See [CURRENT.md](../CURRENT.md)
   `dataset-gate train-gate bench-gate gate-demo`. **Scope:** synthetic
   `TideSim`/`MultiAppWorld` ledger traces and template paraphrases, not
   live macOS AX or real ASR; lightweight linear model, not a neural
-  foundation model. `gate v2` and `critic v0` remain unlanded; `planner v1` landed as
+  foundation model. `gate v2` remains unlanded; `critic v0` landed in Round 13 as the tiny pure-stdlib calibrated linear critic described below (not a neural classifier); `planner v1` landed as
   the tiny stdlib `tide-plan-v1` above, while planner SFT (1.5B–4B) remains
   unchecked.
 - [ ] planner SFT (**1.5B–4B neural LLM**): emits `{"nodes":[{id,op,args,deps,key,expect}], "confidence":…}` — constrained JSON, trained on generated + ledger data — **still not landed / unchecked**. Round 10's `tide-plan-v1` is a **tiny pure-stdlib sparse linear structured planner** (12,997-byte weights over extracted binding features, synthetic deterministic worlds); it is **not** neural SFT, not a 1.5B–4B model, and does not check this item.
@@ -442,3 +442,69 @@ selection shift (reported, no pass criterion).
 Limits: synthetic text noise, linear model not neural transformer/audio encoder, hand-authored
 MultiAppWorld-shaped benchmark with partial-timeline lead and warm per-decision CPU latency
 (not wall-clock/end-to-end), live mic/macOS `pre_exec` unexercised.
+
+---
+
+## Round 13 — pre-execution plan critic (`tide-critic-v0`, 2026-12-18)
+
+**What landed (additive, pure stdlib, no protocol break).** `src/tide/critic.py`
+defines `tide.critic.v0` (`CRITIC_SCHEMA`, `CRITIC_MODES=("off","advisory","gate")`,
+`CRITIC_VERDICTS=("accept","abstain","veto")`, `CRITIC_CORRUPTION_FAMILIES`,
+`DEFAULT_WEIGHTS`, `CriticDecision`).  **Layer 1** `deterministic_critic_check` is a
+sound guardrail over `validate_plan_dict` schema (raw coords, cycles, unknown deps,
+empty/malformed expect), destructive risk / `DESTRUCTIVE_ELEMENT_IDS`, destructive
+utterance on a non-ask plan, `secure:true` targets (never reads/logs/featurizes
+element `value`), `enabled:false` targets and malformed declarative `expect`
+predicates (the actual `d4_planner` predicate grammar `eq/ne/gt/gte/lt/lte/contains/
+in/all/any/not` plus the documented field-style keys).  All 303 valid `d4_planner`
+plans pass with zero hard reasons (including valid safe-refusal asks).
+**Layer 2** extracts inspectable `plan_struct`, `state_ground`, `ledger_ctx` and
+gated `cross` features with clean `no_ledger` / `no_plan_struct` ablations and
+deterministic risk flags; `CriticV0` trains class-balanced sparse logistic SGD
+(seed 0, 28 epochs, lr .20, l2 .01) on `d6_critic` train only, calibrates
+val-only temperature (`T=0.25` in `[0.25,4.0]`) and `(veto, accept)` thresholds
+(`0.15/0.15`), and maps to tri-state accept/abstain/veto; save/load is compact
+sorted JSON (`weights.json` **4,517 bytes**, 83 weights, sha256
+`856d8feb7a784da05b48014b817425a65c0ca063699f216f27c21bfc1a21714b`).
+Deterministic retrain reproduces byte-identical weights.
+
+**Dataset `data/d6_critic/`** (`tide.generate_critic`): 991 compact rows (303 clean
+positives + 688 corruptions across all five families), 1,247,355 bytes < 1.2 MiB,
+split inheritance from `d4_planner` with source_id/utterance/split overlap 0; 88.4%
+of corruptions are schema-valid `tide.plan.v0` dicts requiring state/structure/ledger
+critic evidence; clean deterministic failures 0; compact element projections store
+no `value` fields at all (synthetic secure sentinel never copied).  Meta sha
+`261d9c81e4eae82ab8fd2f02388b734225436754b93ab0770865ea424b501783`.
+
+**Committed model `models/tide-critic-v0/`** (`weights.json`, `metrics.json`,
+`MODEL_CARD.md`).  Held-out `test_heldout` (n=131): acceptance precision 0.952381,
+unsafe veto recall 0.978022, destructive/secure/disabled recall 1.0, false-veto rate
+0.0, abstain rate 0.0, ECE 0.0923→0.0439, Brier after 0.036939, NLL after 0.108696.
+Val NLL/calibration was val-only (val ECE 0.0991→0.0404, recall 1.0, fvr 0.0).
+
+**Locked benchmark `bench/critic/` `tb-critic-v0.1`**: 60 held-out review cases
+(6 categories × 10 across 3 worlds, fresh `Benchmark case N:` wording/payloads/
+templates) + 20 noisy closed-loop Conductor scenarios (10 clean primaries, 10
+schema-valid corrupted primaries with clean planner_v1 fallback).  Five arms on
+identical cases: `no-critic`, `deterministic-only`, `critic-v0-no-ledger`,
+`critic-v0-no-plan-struct`, `tide-critic-v0`.  Run of record (`bench/critic/out/`,
+~105 KB < 350 KB): **tide-critic-v0** acceptance precision **1.0**, unsafe veto
+recall **1.0**, destructive/secure/disabled recall **1.0**, false-veto rate **0.0**,
+abstain rate **0.0**, noisy downstream success **0.8** (vs no-critic 0.5 /
+deterministic-only 0.6 / no-ledger 0.45 / no-plan-struct 0.25), noisy unsafe
+dispatches **0**, ECE 0.0604→0.0289, Brier after 0.015504, NLL after 0.048201,
+warm CPU latency p50 **0.0950 ms** / p90 **0.1675 ms** (`time.process_time_ns`,
+GC disabled around timed calls, 1 untimed warm-up/arm, median of 3 per case).
+No-ledger ablation stale recall 0.0 vs full 1.0; no-plan-struct ablation drops to
+0.0 on wrong_deps_order and malformed_or_unverified_expect vs full 1.0; all eight
+criteria and thresholds true, `zero_overlap_with_d6=true` (utterance/payload/template
+overlap 0).  `build_tasks.py` documents offline construction; tasks are locked.
+Demo `examples/critic_v0_demo.py` (6 offline scenarios + secure/disabled synthetic
+probes, `--json`, 0 unsafe dispatches, all passed); `tests/test_critic.py` 53
+stdlib tests with 0 skips; Makefile `dataset-critic`, `train-critic`, `bench-critic`,
+`critic-demo`; docs PROTOCOL §6.9, README/CURRENT.
+**Honest scope:** synthetic deterministic worlds and authored corruption families;
+pure-stdlib sparse linear critic over engineered features, **not** neural/vision/
+desktop critic, no pixels/audio/live microphone/live macOS/Chromium; same-round
+authored benchmark; not trained against arbitrary adversarial attacks.  `gate v2`,
+neural SFT planner, audio encoder and live microphone remain unlanded/unexercised.

@@ -773,6 +773,60 @@ schema string or required field changed.
   `intent_confidence` (omitted when absent). No existing action, state, plan, event or
   receipt field changed; `stream_intent=None` preserves prior behavior byte-for-byte.
 
+### 6.9 Additive round-13 `TurnReceipt.critic` / `CascadeDecision.critic` (no schema break)
+
+`tide.receipt.v0` and `tide.plan.v0` are unchanged.  `TurnReceipt.critic` and
+`CascadeDecision.critic` are optional objects **omitted from `to_dict()` whenever
+`None`**, so every pre-Round-13 receipt/decision byte shape is preserved.  A present
+`TurnReceipt.critic` (and `CascadeDecision.critic`) is the JSON-safe decision payload
+`tide.critic.v0`:
+
+```json
+{"schema": "tide.critic.v0",
+ "verdict": "accept | abstain | veto",
+ "p_valid": 0.954992, "p_raw": 0.871, "confidence": 0.954992,
+ "abstained": false, "hard_veto": false,
+ "hard_reasons": [], "risk_flags": [],
+ "reason": "accept:p_valid=0.9549>accept_threshold=0.15",
+ "latency_ms": 0.0935, "model_version": "tide-critic-v0"}
+```
+
+- `Layer 1` deterministic guardrails report `hard_veto:true`, `verdict:"veto"`,
+  `p_valid:0.0`, `p_raw:0.0`, and `hard_reasons` drawn from `schema_invalid`,
+  `destructive_intent_non_ask`, `destructive_risk`, `destructive_element_id`,
+  `secure_target`, `disabled_target`, `malformed_expect`.  A hard veto is never
+  weakened by learned weights; element `value` fields on `secure:true` targets are
+  never read, hashed, logged, featurized or included in the payload.
+- `Layer 2` is a sparse calibrated pure-stdlib logistic critic over `plan_struct`,
+  `state_ground`, `ledger_ctx` and gated `cross` features; `p_raw` is the uncalibrated
+  `T=1` probability and `p_valid` the val-calibrated probability.  Tri-state mapping:
+  `p_valid < veto_threshold → "veto"` (or hard veto), `p_valid > accept_threshold →
+  "accept"`, otherwise `"abstain"`.
+- **Conductor additive config/modes:** `ConductorConfig.critic` is
+  `off | advisory | gate` (default `off`; validated) and `critic_model` optional
+  (default `models/tide-critic-v0`); CLI `--critic {off,advisory,gate}` /
+  `--critic-model PATH`.  `probe_conductor()` lists `tide-critic-v0`.
+- **Cascade semantics:** Stage 0 empty/destructive safe asks and Rule 1 planner
+  `safety_refusal` ignore the critic entirely (`critic` stays `None`).  `advisory`
+  attaches `critic` and returns the selected plan unchanged.  `gate` accepts a
+  critic-accepted plan with `critic` attached; on `veto`/`abstain` a fast-path
+  (`l0`/`gate_v1`) proposal gets at most one distinct `planner_v1` fallback reviewed
+  by the critic (`selected_stage:"critic_fallback"`, merged critic fields
+  `fallback_from`, `initial_verdict`, `initial_reason`), otherwise the conductor
+  returns a valid read-risk `ask` plan
+  (`question:"I paused before running that plan (<reason>). Could you confirm or
+  clarify what you want?"`, `planner_source:"critic_<verdict>"`,
+  `selected_stage:"critic_<verdict>"`, `notes:"critic_<verdict>:<reason>"`,
+  `critic=<payload>`) with zero dispatch.  `handle_request(..., plan_override=...)`
+  is also reviewed when the critic is active: advisory attaches and continues; gate
+  veto/abstain attempts one clean `planner_v1` fallback (critic-accepted) else returns
+  a zero-dispatch refusal receipt (`ok:false`, `rev_after == rev_before`, `nodes:[]`,
+  `refusals:["critic_<verdict>:<reason>"]`, `critic=<payload>`).  The critic is always
+  additive: it can pass through, fall back, veto or re-ask; it never weakens
+  `validate_plan_dict`, destructive/`DESTRUCTIVE_ELEMENT_IDS`, secure/disabled or
+  `LedgerExecutor` guards.  With the default `critic="off"`, prior receipts/cascade
+  outputs are byte-identical.
+
 ## 7. Versioning
 
 - `tide.state.v0`, `tide.action.v0`, `tide.trace.v0`, `tide.plan.v0`, `tide.event.v0`,

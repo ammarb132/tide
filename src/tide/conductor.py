@@ -33,6 +33,7 @@ from .browser import (
     chromium_probe,
 )
 from .candidates import ledger_context_from_ledger
+from .critic import CRITIC_MODES, CriticV0
 from .drift_engine import DriftEngine
 from .executor import (
     DESTRUCTIVE_ERROR,
@@ -100,6 +101,7 @@ _MODELS = (
     ("tide-plan-v1", "models/tide-plan-v1/weights.json"),
     ("tide-verifier-v0", "models/tide-verifier-v0/weights.json"),
     ("tide-intent-v0", "models/tide-intent-v0/weights.json"),
+    ("tide-critic-v0", "models/tide-critic-v0/weights.json"),
 )
 # Hard policy: local neural TTS only.  These are never spoken by Tide.
 BUILTIN_TTS_NAMES = ("say", "macos", "mac_say", "nsspeech", "avspeech", "system")
@@ -155,6 +157,8 @@ class ConductorConfig:
     verifier_model: str | None = None
     stream_intent: str = "off"
     stream_intent_model: str | None = None
+    critic: str = "off"
+    critic_model: str | None = None
     profile: str | None = None
 
     def __getitem__(self, key: str) -> Any:
@@ -185,6 +189,9 @@ class ConductorConfig:
         if _norm_speak(self.stream_intent) not in ("off", "v0"):
             raise ValueError("stream_intent must be one of off, v0")
         object.__setattr__(self, "stream_intent", _norm_speak(self.stream_intent))
+        if _norm_speak(self.critic) not in CRITIC_MODES:
+            raise ValueError(f"critic must be one of {', '.join(CRITIC_MODES)}")
+        object.__setattr__(self, "critic", _norm_speak(self.critic))
         if isinstance(self.max_parallel, bool) or not isinstance(self.max_parallel, int) or self.max_parallel < 1:
             raise ValueError("max_parallel must be an integer >= 1")
         try:
@@ -328,9 +335,11 @@ class CascadeDecision:
     planner_world: str | None = None
     reason: str = ""
     latency_ms: float = 0.0
+    # Round 13 additive: critic decision (omitted when None).
+    critic: dict | None = None
 
     def to_dict(self) -> dict:
-        return {
+        out = {
             "plan": copy.deepcopy(self.plan),
             "planner_source": self.planner_source,
             "selected_stage": self.selected_stage,
@@ -344,6 +353,9 @@ class CascadeDecision:
             "reason": self.reason,
             "latency_ms": round(float(self.latency_ms), 3),
         }
+        if self.critic is not None:
+            out["critic"] = copy.deepcopy(self.critic)
+        return out
 
 
 def _is_ask_only(plan: Any) -> bool:
@@ -437,11 +449,18 @@ class ConductorCascade:
     """
 
     def __init__(self, gate=None, planner=None, *, l0_enabled: bool = True,
-                 gate_fastpath_min_conf: float = 0.75):
+                 gate_fastpath_min_conf: float = 0.75,
+                 critic_mode: str = "off", critic=None):
+        if critic_mode not in CRITIC_MODES:
+            raise ValueError(f"critic_mode must be one of {', '.join(CRITIC_MODES)}")
+        if critic_mode != "off" and critic is None:
+            raise ValueError("critic mode requires a loaded CriticV0 model")
         self.gate = gate
         self.planner = planner
         self.l0_enabled = bool(l0_enabled)
         self.gate_fastpath_min_conf = float(gate_fastpath_min_conf)
+        self.critic_mode = critic_mode
+        self.critic = critic
 
     def _planner_v1(self) -> bool:
         pl = self.planner
@@ -460,10 +479,60 @@ class ConductorCascade:
                 ctx = None
         world = detect_world(state)
 
+        critic_state: dict[str, Any] = {"pd": None}
+
+        def _plan_distinct(a: Any, b: Any) -> bool:
+            try:
+                return json.dumps(a, sort_keys=True, separators=(",", ":")) != json.dumps(b, sort_keys=True, separators=(",", ":"))
+            except Exception:
+                return a is not b
+
         def finish(plan: dict, source: str, stage: str, reason: str, **kw: Any) -> CascadeDecision:
+            critic_meta: dict[str, Any] | None = None
+            if (self.critic is not None and self.critic_mode != "off"
+                    and stage != "safety_refusal"):
+                dec = self.critic.review(plan, state, ledger_ctx=ctx, utterance=text)
+                if self.critic_mode == "advisory":
+                    critic_meta = dec.to_dict()
+                elif dec.verdict == "accept":
+                    critic_meta = dec.to_dict()
+                else:
+                    # gate veto/abstain: at most one distinct planner_v1 fallback
+                    # when the rejected proposal came from a fast path.
+                    pd_ = critic_state.get("pd")
+                    if stage in ("l0", "gate_v1") and pd_ is not None:
+                        fb_plan = copy.deepcopy(pd_.plan)
+                        if _plan_distinct(fb_plan, plan):
+                            fb_dec = self.critic.review(fb_plan, state, ledger_ctx=ctx, utterance=text)
+                            if fb_dec.verdict == "accept":
+                                critic_meta = dict(fb_dec.to_dict())
+                                critic_meta["fallback_from"] = stage
+                                critic_meta["initial_verdict"] = dec.verdict
+                                critic_meta["initial_reason"] = dec.reason
+                                fb_source = str(fb_plan.get("planner_source") or (
+                                    "tide-plan-v1" if getattr(pd_, "is_v1", False) else "planner"))
+                                return CascadeDecision(
+                                    plan=fb_plan, planner_source=fb_source,
+                                    selected_stage="critic_fallback", reason="critic_fallback",
+                                    latency_ms=(time.perf_counter() - t0) * 1000.0,
+                                    critic=critic_meta, **kw,
+                                )
+                    q = (f"I paused before running that plan ({dec.reason}). "
+                         "Could you confirm or clarify what you want?")
+                    notes = f"critic_{dec.verdict}:{dec.reason}"
+                    ask_plan = _safe_ask(q, rev=rev, notes=notes)
+                    ask_source = f"critic_{dec.verdict}"
+                    ask_plan["planner_source"] = ask_source
+                    return CascadeDecision(
+                        plan=ask_plan, planner_source=ask_source,
+                        selected_stage=ask_source, reason=dec.reason,
+                        latency_ms=(time.perf_counter() - t0) * 1000.0,
+                        critic=dec.to_dict(), **kw,
+                    )
             return CascadeDecision(
                 plan=plan, planner_source=source, selected_stage=stage,
-                reason=reason, latency_ms=(time.perf_counter() - t0) * 1000.0, **kw,
+                reason=reason, latency_ms=(time.perf_counter() - t0) * 1000.0,
+                critic=critic_meta, **kw,
             )
 
         # Stage 0 — safety pre-check: empty utterance or destructive intent.
@@ -529,6 +598,7 @@ class ConductorCascade:
             except Exception as e:
                 planner_error = f"{type(e).__name__}: {e}"
                 pd = None
+        critic_state["pd"] = pd
         if pd is not None:
             try:
                 errs = validate_plan_dict(pd.plan)
@@ -1184,9 +1254,16 @@ class TideConductor(_LiveSessionBase):
         self._gate_obj = gate
         self._planner_obj = planner
         self._verifier_obj = verifier_obj
+        # Pre-execution critic (Round 13; off by default so legacy behaviour is
+        # byte-identical).  Missing weights fail closed at construction time.
+        critic_obj: Any = None
+        if cfg.critic != "off":
+            critic_obj = CriticV0.load(_model_path(cfg.critic_model, "models/tide-critic-v0"))
+        self._critic_obj = critic_obj
         self.cascade = ConductorCascade(
             gate=gate, planner=planner, l0_enabled=bool(cfg.l0_enabled),
             gate_fastpath_min_conf=float(cfg.gate_fastpath_min_conf),
+            critic_mode=cfg.critic, critic=critic_obj,
         )
 
         # ---- super (LiveSession) for voice/speculation base --------------
@@ -1305,10 +1382,11 @@ class TideConductor(_LiveSessionBase):
         }
 
     def _terminal_turn(self, *, turn_id: str, clock: Clock, utterance: str,
-                       planner_source: str, refusals: list[dict],
+                       planner_source: str, refusals: list,
                        epoch: int, rev: int, error: str | None = None,
                        plan: dict | None = None, cascade: dict | None = None,
-                       risk: str | None = None) -> TurnReceipt:
+                       risk: str | None = None,
+                       critic: dict | None = None) -> TurnReceipt:
         clock.mark("planning.start")
         clock.mark("planning.end", source=planner_source)
         for name in ("observation", "transport", "inference", "dispatch", "response"):
@@ -1320,17 +1398,18 @@ class TideConductor(_LiveSessionBase):
             self.speaker.begin_turn(turn_id, epoch=epoch, dry_run=not self.live, clock=clock)
         except Exception:
             pass
-        refs = [dict(r) for r in refusals]
-        if error and not any(r.get("error") for r in refs):
+        refs = [dict(r) if isinstance(r, dict) else r for r in refusals]
+        if error and not any(isinstance(r, dict) and r.get("error") for r in refs):
             for r in refs:
-                r.setdefault("error", error)
+                if isinstance(r, dict):
+                    r.setdefault("error", error)
         receipt = TurnReceipt(
             turn_id=turn_id, utterance=utterance, mode="live" if self.live else "dry-run",
             epoch=epoch, cancelled=False, ok=False, rev_before=rev, rev_after=rev,
             planner_source=planner_source, plan=copy.deepcopy(plan) if isinstance(plan, dict) else {},
             nodes=[], refusals=refs, undo_stack=list(self.undo_stack), clock=clock.to_record(),
             end_of_speech_to_first_effect_ms=None, partials_seen=0, voice=None,
-            speculation=None, speech=None, cascade=cascade,
+            speculation=None, speech=None, cascade=cascade, critic=critic,
         )
         try:
             speech = self.speaker.on_turn_complete(receipt, verified_t0=time.perf_counter(), clock=clock)
@@ -1506,7 +1585,8 @@ class TideConductor(_LiveSessionBase):
                       bundle: dict | None = None,
                       decision: CascadeDecision | None = None,
                       planning_marked: bool = False,
-                      cascade_extra: dict | None = None) -> TurnReceipt:
+                      cascade_extra: dict | None = None,
+                      critic_meta: dict | None = None) -> TurnReceipt:
         commit_t0 = time.perf_counter()
         errs = validate_plan_dict(plan)
         if errs:
@@ -1642,6 +1722,7 @@ class TideConductor(_LiveSessionBase):
             gate_confidence=(float(gate_conf) if isinstance(gate_conf, (int, float)) and not isinstance(gate_conf, bool) else None),
             gate_margin=(float(gate_margin) if isinstance(gate_margin, (int, float)) and not isinstance(gate_margin, bool) else None),
             verifier=verifier_summary, cascade=cascade_dict,
+            critic=(copy.deepcopy(critic_meta) if critic_meta is not None else None),
         )
         verified_t0 = time.perf_counter()
         speech_summary = self.speaker.on_turn_complete(receipt, verified_t0=verified_t0, clock=clock)
@@ -1685,6 +1766,7 @@ class TideConductor(_LiveSessionBase):
         planning_marked = False
         bundle = _speculation_bundle
         decision: CascadeDecision | None = None
+        critic_meta: dict[str, Any] | None = None
         if bundle is None and plan_override is None and self.speculator is not None:
             bundle = self.speculator.reconcile_commit(
                 text, plan_fn=self._spec_plan_fn, ledger=self.ledger,
@@ -1729,6 +1811,82 @@ class TideConductor(_LiveSessionBase):
                 raise ValueError("invalid plan_override: " + "; ".join(errs))
             plan = copy.deepcopy(plan_override)
             source = planner_source or "override"
+            # Round 13: an overriding proposal is also reviewed when the critic
+            # is active.  advisory attaches; gate may execute one clean
+            # planner_v1 fallback or return a zero-dispatch refusal.
+            if self._critic_obj is not None and self.config.critic != "off":
+                try:
+                    ctx_override = ledger_context_from_ledger(self.ledger)
+                except Exception:
+                    ctx_override = None
+                dec = self._critic_obj.review(
+                    plan, state, ledger_ctx=ctx_override, utterance=text)
+                if self.config.critic == "advisory" or dec.verdict == "accept":
+                    critic_meta = dec.to_dict()
+                else:
+                    fb_plan = None
+                    fb_source = "tide-plan-v1"
+                    fb_dec = None
+                    if text:
+                        try:
+                            pl = getattr(self, "planner", None) or getattr(self, "_planner_obj", None)
+                            raw = None
+                            if pl is not None:
+                                if hasattr(pl, "decide"):
+                                    raw = pl.decide(text, state, ledger_ctx=ctx_override)
+                                elif hasattr(pl, "plan"):
+                                    raw = pl.plan(text, state_for_planner(state))
+                            cand = getattr(raw, "plan", raw) if raw is not None else None
+                            if isinstance(cand, dict) and not validate_plan_dict(cand):
+                                try:
+                                    same = (json.dumps(cand, sort_keys=True, separators=(",", ":"))
+                                            == json.dumps(plan, sort_keys=True, separators=(",", ":")))
+                                except Exception:
+                                    same = False
+                                if not same:
+                                    fdec = self._critic_obj.review(
+                                        cand, state, ledger_ctx=ctx_override, utterance=text)
+                                    if fdec.verdict == "accept":
+                                        fb_plan = copy.deepcopy(cand)
+                                        fb_source = str(fb_plan.get("planner_source") or "tide-plan-v1")
+                                        fb_dec = fdec
+                        except Exception:
+                            fb_plan = None
+                            fb_dec = None
+                    if fb_plan is not None and fb_dec is not None:
+                        plan = fb_plan
+                        source = fb_source
+                        merged = dict(fb_dec.to_dict())
+                        merged["fallback_from"] = "plan_override"
+                        merged["initial_verdict"] = dec.verdict
+                        merged["initial_reason"] = dec.reason
+                        critic_meta = merged
+                        decision = CascadeDecision(
+                            plan=copy.deepcopy(fb_plan), planner_source=fb_source,
+                            selected_stage="critic_fallback", reason="critic_fallback",
+                            critic=copy.deepcopy(merged),
+                        )
+                    else:
+                        verdict_s = dec.verdict
+                        q = (f"I paused before running that plan ({dec.reason}). "
+                             "Could you confirm or clarify what you want?")
+                        notes = f"critic_{verdict_s}:{dec.reason}"
+                        ask_plan = _safe_ask(q, rev=rev_before, notes=notes)
+                        ask_source = f"critic_{verdict_s}"
+                        ask_plan["planner_source"] = ask_source
+                        refusal_dec = CascadeDecision(
+                            plan=copy.deepcopy(ask_plan), planner_source=ask_source,
+                            selected_stage=ask_source, reason=dec.reason,
+                            critic=dec.to_dict(),
+                        )
+                        return self._terminal_turn(
+                            turn_id=turn_id, clock=clock, utterance=utterance,
+                            planner_source=ask_source,
+                            refusals=[f"critic_{verdict_s}:{dec.reason}"],
+                            epoch=epoch_at_start, rev=rev_before,
+                            error=dec.reason, plan=ask_plan,
+                            cascade=refusal_dec.to_dict(), critic=dec.to_dict(),
+                        )
         else:
             decision = self._cascade_decide(text, state, rev=rev_before)
             plan = copy.deepcopy(decision.plan)
@@ -1745,13 +1903,15 @@ class TideConductor(_LiveSessionBase):
                     reason=notes or decision.reason or "safety_refusal",
                     risk=risk, rev=int(rev_before), plan=copy.deepcopy(plan),
                 )
+        if decision is not None and decision.critic is not None and critic_meta is None:
+            critic_meta = decision.critic
         clock.mark("planning.end", source=source)
         return self._execute_turn(
             text, plan, source, turn_id=turn_id, clock=clock, rev_before=rev_before,
             state=state, epoch_at_start=epoch_at_start,
             end_of_speech_t0=end_of_speech_t0, partials_seen=partials_seen,
             voice_meta=voice_meta, bundle=bundle, decision=decision,
-            planning_marked=planning_marked,
+            planning_marked=planning_marked, critic_meta=critic_meta,
         )
 
     # -- full-duplex audio --------------------------------------------------
@@ -1811,6 +1971,7 @@ class TideConductor(_LiveSessionBase):
                 "max_parallel": int(self.max_parallel),
                 "l0_enabled": bool(self.config.l0_enabled),
                 "stream_intent": self.config.stream_intent,
+                "critic": self.config.critic,
             },
         })
         return base
@@ -1947,6 +2108,10 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="additive streaming partial-intent model (default off)")
     p.add_argument("--stream-intent-model", default=None,
                    help="streaming intent model directory or weights.json")
+    p.add_argument("--critic", choices=list(CRITIC_MODES), default=None,
+                   help="pre-execution plan critic mode (off/advisory/gate)")
+    p.add_argument("--critic-model", default=None,
+                   help="critic weights.json or model directory")
     p.add_argument("--speak", default=None, help="local voice output: off/dry_run/fake/auto/phonon/kokoro (macOS built-in TTS rejected)")
     p.add_argument("--request", action="append", default=[], help="typed request (repeatable for multi-turn)")
     p.add_argument("--replay", default=None, help="replay a transcript JSONL")
@@ -2061,6 +2226,10 @@ def main(argv: list[str] | None = None) -> int:
         overrides["stream_intent"] = args.stream_intent
     if args.stream_intent_model is not None:
         overrides["stream_intent_model"] = args.stream_intent_model
+    if args.critic is not None:
+        overrides["critic"] = args.critic
+    if args.critic_model is not None:
+        overrides["critic_model"] = args.critic_model
     try:
         cfg = profile_config(profile_name, **overrides)
     except ValueError as e:

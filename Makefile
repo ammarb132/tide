@@ -1,4 +1,4 @@
-.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check dataset-stream-intent train-stream-intent bench-stream-intent stream-intent-demo
+.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check dataset-stream-intent train-stream-intent bench-stream-intent stream-intent-demo dataset-critic train-critic bench-critic critic-demo
 
 PYTHON ?= python3
 
@@ -97,3 +97,15 @@ bench-stream-intent:
 
 stream-intent-demo:
 	PYTHONPATH=src $(PYTHON) examples/stream_intent_demo.py
+
+dataset-critic:
+	PYTHONPATH=src $(PYTHON) -m tide.generate_critic --out data/d6_critic --seed 0
+
+train-critic:
+	PYTHONPATH=src $(PYTHON) -m tide.critic --train data/d6_critic/examples.jsonl --out models/tide-critic-v0 --seed 0
+
+bench-critic:
+	PYTHONPATH=src:. $(PYTHON) -m bench.critic.run --out bench/critic/out
+
+critic-demo:
+	PYTHONPATH=src $(PYTHON) examples/critic_v0_demo.py --json

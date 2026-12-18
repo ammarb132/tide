@@ -193,6 +193,18 @@ def __getattr__(name: str):
         from . import stream_intent
 
         return getattr(stream_intent, name)
+    if name in (
+        "CriticV0",
+        "CriticDecision",
+        "CRITIC_MODES",
+        "CRITIC_VERDICTS",
+        "CRITIC_SCHEMA",
+        "deterministic_critic_check",
+        "extract_critic_features",
+    ):
+        from . import critic
+
+        return getattr(critic, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
@@ -318,5 +330,12 @@ __all__ = [
     "StreamingIntentDecision",
     "StreamingIntentModel",
     "StreamingIntentTracker",
+    "CriticV0",
+    "CriticDecision",
+    "CRITIC_MODES",
+    "CRITIC_VERDICTS",
+    "CRITIC_SCHEMA",
+    "deterministic_critic_check",
+    "extract_critic_features",
     "__version__",
 ]

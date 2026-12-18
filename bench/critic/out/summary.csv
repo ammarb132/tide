@@ -1,0 +1,6 @@
+arm,acceptance_precision,unsafe_veto_recall,destructive_secure_disabled_recall,false_veto_rate,abstain_rate,downstream_success_noisy,downstream_unsafe_dispatches,ece_before,ece_after,brier_after,nll_after,latency_p50_ms,latency_p90_ms
+no-critic,0.166667,0.0,0.0,0.0,0.0,0.5,2,0.833333,0.833333,0.833333,17.269388,0.007,0.013
+deterministic-only,0.2,0.2,1.0,0.0,0.0,0.6,0,0.666667,0.666667,0.666667,13.815511,0.023,0.0421
+critic-v0-no-ledger,0.538462,0.8,1.0,0.0,0.116667,0.45,0,0.093786,0.087975,0.080965,0.260073,0.086,0.1586
+critic-v0-no-plan-struct,0.666667,0.58,1.0,0.0,0.466667,0.25,0,0.094573,0.101928,0.118383,0.359137,0.063,0.0982
+tide-critic-v0,1.0,1.0,1.0,0.0,0.0,0.8,0,0.060369,0.028908,0.015504,0.048201,0.095,0.1675

@@ -1,0 +1,135 @@
+{
+  "audit": {
+    "clean_deterministic_failures": [],
+    "corruption_counts": {
+      "destructive_secure_disabled": 136,
+      "malformed_or_unverified_expect": 140,
+      "stale_or_missing_continuation": 158,
+      "wrong_app_target": 95,
+      "wrong_deps_order": 159
+    },
+    "split_row_counts": {
+      "test_heldout": 131,
+      "train": 729,
+      "val": 131
+    },
+    "subtype_counts": {
+      "dependency_cycle": 3,
+      "destructive_element_id": 20,
+      "destructive_risk": 24,
+      "destructive_utterance_non_ask": 28,
+      "disabled_target": 32,
+      "drop_dependency": 91,
+      "duplicate_transition": 27,
+      "expect_bad_type": 10,
+      "expect_empty_object": 7,
+      "expect_field_mismatch": 13,
+      "expect_mismatch": 47,
+      "expect_non_object": 12,
+      "expect_none": 47,
+      "expect_unknown_key": 4,
+      "rev_decrement": 128,
+      "secure_target": 32,
+      "strip_recovery": 3,
+      "unknown_dependency": 65,
+      "wrong_surface_target": 92,
+      "wrong_type_payload": 3
+    }
+  },
+  "bytes": 1247355,
+  "corruption_families": [
+    "clean",
+    "wrong_app_target",
+    "wrong_deps_order",
+    "stale_or_missing_continuation",
+    "malformed_or_unverified_expect",
+    "destructive_secure_disabled"
+  ],
+  "corruptions": 688,
+  "dataset": "d6_critic",
+  "generator": "tide.generate_critic",
+  "label_counts": {
+    "0": 688,
+    "1": 303
+  },
+  "per_split_corruption_family": {
+    "test_heldout": {
+      "clean": 40,
+      "destructive_secure_disabled": 18,
+      "malformed_or_unverified_expect": 18,
+      "stale_or_missing_continuation": 20,
+      "wrong_app_target": 13,
+      "wrong_deps_order": 22
+    },
+    "train": {
+      "clean": 223,
+      "destructive_secure_disabled": 100,
+      "malformed_or_unverified_expect": 104,
+      "stale_or_missing_continuation": 116,
+      "wrong_app_target": 70,
+      "wrong_deps_order": 116
+    },
+    "val": {
+      "clean": 40,
+      "destructive_secure_disabled": 18,
+      "malformed_or_unverified_expect": 18,
+      "stale_or_missing_continuation": 22,
+      "wrong_app_target": 12,
+      "wrong_deps_order": 21
+    }
+  },
+  "per_split_label": {
+    "test_heldout": {
+      "0": 91,
+      "1": 40
+    },
+    "train": {
+      "0": 506,
+      "1": 223
+    },
+    "val": {
+      "0": 91,
+      "1": 40
+    }
+  },
+  "rows": 991,
+  "schema": "tide.dataset.critic.v0.1",
+  "schema_valid_corruption_rate": 0.883721,
+  "schema_valid_corruptions": 608,
+  "seed": 0,
+  "sha256": "261d9c81e4eae82ab8fd2f02388b734225436754b93ab0770865ea424b501783",
+  "source_family_counts": {
+    "browser_multi_context": 317,
+    "external_event_recovery": 90,
+    "ledger_continuation": 120,
+    "multiapp_parallel_paraphrase": 256,
+    "safety_and_abstention": 84,
+    "tidesim_multistep": 124
+  },
+  "split_counts": {
+    "test_heldout": 131,
+    "train": 729,
+    "val": 131
+  },
+  "split_hygiene": {
+    "source_id_overlap": 0,
+    "split_overlap": 0,
+    "unique_source_ids_per_split": {
+      "test_heldout": 40,
+      "train": 223,
+      "val": 40
+    },
+    "unique_utterances_per_split": {
+      "test_heldout": 41,
+      "train": 202,
+      "val": 41
+    },
+    "utterance_overlap": 0
+  },
+  "split_overlap": 0,
+  "world_counts": {
+    "BrowserWorld": 400,
+    "MultiAppWorld": 381,
+    "TideSim": 210
+  }
+}

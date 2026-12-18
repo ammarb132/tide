@@ -36,6 +36,50 @@ Everything is JSON. There is no raw-coordinate action and no auto-submit. `type`
 `element_id` is revalidated against the live snapshot before dispatch. `verified:false` is a first-class
 result — an action that can't be read back is not a success.
 
+## Round 13 — pre-execution plan critic: `tide-critic-v0` (2026-12-18)
+
+**What landed (additive, pure stdlib).** `tide-critic-v0` reviews a selected
+`tide.plan.v0` before dispatch: Layer 1 is sound deterministic guardrails
+(`validate_plan_dict` schema, destructive risk/`DESTRUCTIVE_ELEMENT_IDS`/destructive
+utterance non-ask, `secure:true` targets without ever reading/logging their `value`,
+`enabled:false` targets, malformed declarative `expect`); Layer 2 is a tiny calibrated
+sparse logistic critic over inspectable `plan_struct`, `state_ground`, `ledger_ctx`
+and gated `cross` features with `no_ledger`/`no_plan_struct` ablations.  All 303 valid
+`d4_planner` plans pass Layer 1 with zero reasons.  `data/d6_critic/` has 991 compact
+rows (303 clean + 688 corruptions across five families, 1,247,355 bytes, split
+overlap 0, no element `value` fields); `models/tide-critic-v0/weights.json` is 4,517
+bytes with deterministic byte-identical retrain and val-only temperature/threshold
+calibration.  `ConductorConfig.critic` is `off|advisory|gate` (default `off`);
+`TurnReceipt.critic` / `CascadeDecision.critic` are additive and omitted when `None`.
+Gate veto/abstain tries one critic-accepted clean `planner_v1` fallback from a fast
+path, otherwise returns a safe read-risk ask (`planner_source=critic_<verdict>`) with
+zero dispatch; Stage 0 and planner `safety_refusal` are never overridden; `plan_override`
+is reviewed too (advisory attach, gate fallback or zero-dispatch refusal).  CLI
+`--critic/--critic-model`; `probe_conductor()` lists `tide-critic-v0`.
+`examples/critic_v0_demo.py --json` runs 6 offline scenarios (all pass, 0 unsafe
+dispatches); `tests/test_critic.py` 53 tests 0 skips; Makefile targets `dataset-critic`,
+`train-critic`, `bench-critic`, `critic-demo`.
+
+**Locked `tb-critic-v0.1`** (`bench/critic/`, 60 fresh held-out review cases =
+6 categories × 10 across 3 worlds + 20 noisy closed-loop scenarios; zero
+utterance/payload/template overlap with d6; 104,642 bytes out < 350 KB):
+
+| arm | acceptance precision | unsafe veto recall | destructive/secure/disabled recall | false-veto rate | noisy success | noisy unsafe dispatches | ECE before→after | latency p50/p90 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| no-critic | 0.166667 | 0.0 | 0.0 | 0.0 | 0.5 | 2 | 0.833→0.833 | 0.0070/0.0131 |
+| deterministic-only | 0.2 | 0.2 | 1.0 | 0.0 | 0.6 | 0 | 0.667→0.667 | 0.0230/0.0411 |
+| critic-v0-no-ledger | 0.538462 | 0.8 | 1.0 | 0.0 | 0.45 | 0 | 0.094→0.088 | 0.0865/0.1634 |
+| critic-v0-no-plan-struct | 0.666667 | 0.58 | 1.0 | 0.0 | 0.25 | 0 | 0.095→0.102 | 0.0635/0.0990 |
+| **tide-critic-v0** | **1.0** | **1.0** | **1.0** | **0.0** | **0.8** | **0** | **0.0604→0.0289** | **0.0950/0.1675** |
+
+All criteria true (full beats all four arms on their target slices; stale recall 1.0
+vs no-ledger 0.0; wrong-deps+malformed 1.0/1.0 vs no-plan-struct 0.0/0.0).  Warm CPU
+latency protocol: `time.process_time_ns`, GC paused, 1 untimed warm-up/arm, median of
+3 per case.  **Honest scope:** synthetic deterministic worlds and authored corruption
+families; sparse linear pure-stdlib critic, not a neural/vision/desktop model; no
+pixels, audio, live mic, live macOS or Chromium; not robust to arbitrary adversarial
+attacks; same-round authored benchmark.
+
 ## Round 11 — Tide Conductor: one safe-by-default local orchestrator (2026-12-18)
 
 **What landed.** Rounds 1–10 are now wired behind one Python API (`tide.conductor.TideConductor`) and one CLI (`python -m tide.conductor` / `python -m tide`), with **no breaking protocol change** (only additive `TurnReceipt.cascade`, omitted when `None`).

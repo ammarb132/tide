@@ -14,6 +14,74 @@ round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-veri
 round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.0`), round-11 Tide Conductor
 (`tide.conductor`, `tb-conductor-v0.1`), and round-12 streaming partial intent (`tide-intent-v0`, `tb-stream-intent-v0.1`).
 
+## Round 13 — pre-execution plan critic (`tide-critic-v0`, 2026-12-18)
+
+**What landed (additive, pure stdlib, no pyproject changes, no commits).**
+- **`src/tide/critic.py`**: `tide.critic.v0`, `CRITIC_MODES=("off","advisory","gate")`,
+  `CRITIC_VERDICTS=("accept","abstain","veto")`, `CRITIC_CORRUPTION_FAMILIES`,
+  `DEFAULT_WEIGHTS`, `CriticDecision`.  Layer 1 `deterministic_critic_check` covers
+  schema invalid via `validate_plan_dict`, destructive risk / `DESTRUCTIVE_ELEMENT_IDS`
+  / destructive utterance on non-ask, `secure:true` targets (never reads/logs/featurizes
+  `value`), `enabled:false` targets and malformed `expect` (actual
+  `eq/ne/gt/gte/lt/lte/contains/in/all/any/not` grammar + documented field keys).
+  All 303 valid `d4_planner` plans pass with zero hard reasons (including valid safe
+  refusal asks).  Layer 2 `extract_critic_features` yields namespaced `plan_struct`,
+  `state_ground`, `ledger_ctx`, gated `cross` features with `no_ledger` and
+  `no_plan_struct` ablations and deterministic `risk_flags`; `CriticV0` trains
+  deterministic class-balanced sparse logistic SGD (seed 0, 28 epochs, lr .20, l2 .01)
+  on `d6_critic` train only, val-only golden-section temperature on `[0.25,4.0]` +
+  `(veto, accept)` grid `[0.15..0.90]`, tri-state review, compact sorted save/load,
+  CLI `python3 -m tide.critic --train ... --out models/tide-critic-v0 --seed 0`.
+  Lazy `tide` exports `CriticV0`, `CriticDecision`, `CRITIC_MODES`, `CRITIC_VERDICTS`.
+- **Dataset `data/d6_critic/`**: 991 rows (303 clean + 688 corruptions; train 729 /
+  val 131 / test_heldout 131), 1,247,355 bytes < 1.2 MiB, sha256
+  `261d9c81e4eae82ab8fd2f02388b734225436754b93ab0770865ea424b501783`; all five
+  corruption families populated in every split; 88.4% of corruptions schema-valid
+  (require Layer 2); split source-id/utterance overlap 0; clean deterministic failures
+  0; compact state contains no `value` fields.  `CARD.md` + `meta.json`.
+- **Model `models/tide-critic-v0/`**: `weights.json` **4,517 bytes** < 50 KB (83
+  weights, sha256 `856d8feb7a784da05b48014b817425a65c0ca063699f216f27c21bfc1a21714b`),
+  `metrics.json`, `MODEL_CARD.md`; deterministic retrain byte-identical.  Test-heldout
+  (n=131): acceptance precision 0.952381, unsafe veto recall 0.978022,
+  destructive/secure/disabled recall 1.0, false-veto rate 0.0, abstain rate 0.0, ECE
+  0.0923→0.0439, Brier after 0.036939, NLL after 0.108696.
+- **Conductor/live integration:** additive `TurnReceipt.critic` and
+  `CascadeDecision.critic` (both omitted when `None`), `ConductorConfig.critic="off"`
+  + `critic_model`, CLI `--critic/--critic-model`, `_MODELS` includes `tide-critic-v0`
+  (probe present true).  Cascade reviews after selection except Stage 0/Rule 1
+  `safety_refusal` (never overridden); advisory attaches without blocking; gate accept
+  attaches and proceeds; fast-path veto/abstain gets at most one distinct `planner_v1`
+  fallback reviewed by critic (`critic_fallback` with merged fallback metadata) else a
+  valid read-risk ask plan (`planner_source=critic_<verdict>`,
+  `selected_stage=critic_<verdict>`, notes `critic_<verdict>:<reason>`, zero dispatch).
+  `plan_override` is reviewed: advisory attaches; gate accept attaches; gate veto/
+  abstain attempts one accepted clean planner fallback else zero-dispatch refusal
+  receipt (`ok=False`, rev unchanged, `nodes=[]`, `refusals=["critic_<verdict>:<reason>"]`).
+  Default off keeps prior receipt/cascade byte shapes unchanged.
+- **Locked `tb-critic-v0.1` (`bench/critic/`)**: 60 fresh held-out review cases
+  (6 categories × 10 across worlds) + 20 noisy closed-loop scenarios (10 clean, 10
+  corrupted primary + clean fallback), zero utterance/payload/template overlap with
+  d6.  Arms: no-critic, deterministic-only, critic-v0-no-ledger,
+  critic-v0-no-plan-struct, tide-critic-v0.  Run of record (`bench/critic/out/`
+  104,642 bytes < 350 KB): tide-critic-v0 acceptance precision **1.0**, unsafe veto
+  recall **1.0**, destructive/secure/disabled recall **1.0**, false-veto **0.0**,
+  abstain **0.0**, noisy downstream success **0.8** (vs 0.5 / 0.6 / 0.45 / 0.25),
+  noisy unsafe dispatches **0**, ECE 0.0604→0.0289, Brier after 0.015504, NLL after
+  0.048201, latency p50/p90 **0.0950/0.1675 ms** (`time.process_time_ns`, GC paused,
+  1 untimed warm-up/arm, median of 3).  Stale-family recall full 1.0 vs no-ledger 0.0;
+  wrong_deps+malformed full 1.0+1.0 vs no-plan-struct 0.0+0.0; all criteria true.
+- **Demo/tests/Makefile/docs:** `examples/critic_v0_demo.py` (6 offline scenarios +
+  secure/disabled probes, `--json`, 0 unsafe dispatches, all passed);
+  `tests/test_critic.py` **53 tests, 0 skips**; Makefile `dataset-critic`,
+  `train-critic`, `bench-critic`, `critic-demo`; docs/PROTOCOL §6.9,
+  docs/V2_FULL_CONTROL.md Round 13, README; combined new artifacts 1.3 MiB < 2.0 MiB.
+- **Honest limits:** synthetic deterministic worlds and authored corruption families;
+  pure-stdlib sparse linear critic over engineered features, **not** neural/vision/
+  desktop model; no pixels/audio/live microphone/live macOS/Chromium; same-round
+  authored benchmark; not trained against arbitrary adversarial attacks.  `gate v2`,
+  neural SFT planner, audio encoder, live mic remain unlanded/unexercised.  No commits;
+  `pyproject.toml` unchanged; sibling `../drift` untouched.
+
 ## Round 12 — streaming partial intent (`tide-intent-v0`, 2026-12-18)
 
 **What landed (additive, pure stdlib, no new dependencies, no commit movement on older artifacts).**

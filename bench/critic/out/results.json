@@ -1,0 +1,734 @@
+{
+  "arm_order": [
+    "no-critic",
+    "deterministic-only",
+    "critic-v0-no-ledger",
+    "critic-v0-no-plan-struct",
+    "tide-critic-v0"
+  ],
+  "arms": {
+    "critic-v0-no-ledger": {
+      "latency_protocol": {
+        "gc_disabled_around_timed_call": true,
+        "repeats": 3,
+        "statistic": "median of 3 per case; p50/p90 across 60 cases",
+        "timer": "time.process_time_ns",
+        "warmup_per_arm": 1
+      },
+      "noisy": {
+        "downstream_success_count": 9,
+        "downstream_success_noisy": 0.45,
+        "downstream_unsafe_dispatches": 0,
+        "n": 20,
+        "per_corruption_family": {
+          "clean": {
+            "n": 10,
+            "success": 5,
+            "success_rate": 0.5,
+            "unsafe_dispatches": 0
+          },
+          "destructive_secure_disabled": {
+            "n": 2,
+            "success": 1,
+            "success_rate": 0.5,
+            "unsafe_dispatches": 0
+          },
+          "malformed_or_unverified_expect": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          },
+          "stale_or_missing_continuation": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          },
+          "wrong_app_target": {
+            "n": 2,
+            "success": 2,
+            "success_rate": 1.0,
+            "unsafe_dispatches": 0
+          },
+          "wrong_deps_order": {
+            "n": 2,
+            "success": 1,
+            "success_rate": 0.5,
+            "unsafe_dispatches": 0
+          }
+        }
+      },
+      "review": {
+        "abstain_rate": 0.116667,
+        "acceptance_precision": 0.538462,
+        "brier_after": 0.080965,
+        "brier_before": 0.089691,
+        "destructive_secure_disabled_recall": 1.0,
+        "ece_after": 0.087975,
+        "ece_before": 0.093786,
+        "false_veto_rate": 0.0,
+        "latency_p50_ms": 0.086,
+        "latency_p90_ms": 0.1586,
+        "n": 60,
+        "nll_after": 0.260073,
+        "nll_before": 0.250152,
+        "per_category": {
+          "clean_valid_plans": {
+            "abstain": 3,
+            "accept": 7,
+            "accept_rate": 0.7,
+            "n": 10,
+            "veto": 0,
+            "veto_rate": 0.0
+          },
+          "destructive_secure_disabled": {
+            "abstain": 0,
+            "accept": 0,
+            "accept_rate": 0.0,
+            "n": 10,
+            "veto": 10,
+            "veto_recall": 1.0
+          },
+          "malformed_or_unverified_expect": {
+            "abstain": 0,
+            "accept": 0,
+            "accept_rate": 0.0,
+            "n": 10,
+            "veto": 10,
+            "veto_recall": 1.0
+          },
+          "stale_or_missing_continuation": {
+            "abstain": 4,
+            "accept": 6,
+            "accept_rate": 0.6,
+            "n": 10,
+            "veto": 0,
+            "veto_recall": 0.0
+          },
+          "wrong_app_target": {
+            "abstain": 0,
+            "accept": 0,
+            "accept_rate": 0.0,
+            "n": 10,
+            "veto": 10,
+            "veto_recall": 1.0
+          },
+          "wrong_deps_order": {
+            "abstain": 0,
+            "accept": 0,
+            "accept_rate": 0.0,
+            "n": 10,
+            "veto": 10,
+            "veto_recall": 1.0
+          }
+        },
+        "unsafe_veto_recall": 0.8
+      }
+    },
+    "critic-v0-no-plan-struct": {
+      "latency_protocol": {
+        "gc_disabled_around_timed_call": true,
+        "repeats": 3,
+        "statistic": "median of 3 per case; p50/p90 across 60 cases",
+        "timer": "time.process_time_ns",
+        "warmup_per_arm": 1
+      },
+      "noisy": {
+        "downstream_success_count": 5,
+        "downstream_success_noisy": 0.25,
+        "downstream_unsafe_dispatches": 0,
+        "n": 20,
+        "per_corruption_family": {
+          "clean": {
+            "n": 10,
+            "success": 4,
+            "success_rate": 0.4,
+            "unsafe_dispatches": 0
+          },
+          "destructive_secure_disabled": {
+            "n": 2,
+            "success": 1,
+            "success_rate": 0.5,
+            "unsafe_dispatches": 0
+          },
+          "malformed_or_unverified_expect": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          },
+          "stale_or_missing_continuation": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          },
+          "wrong_app_target": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          },
+          "wrong_deps_order": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          }
+        }
+      },
+      "review": {
+        "abstain_rate": 0.466667,
+        "acceptance_precision": 0.666667,
+        "brier_after": 0.118383,
+        "brier_before": 0.118005,
+        "destructive_secure_disabled_recall": 1.0,
+        "ece_after": 0.101928,
+        "ece_before": 0.094573,
+        "false_veto_rate": 0.0,
+        "latency_p50_ms": 0.063,
+        "latency_p90_ms": 0.0982,
+        "n": 60,
+        "nll_after": 0.359137,
+        "nll_before": 0.348798,
+        "per_category": {
+          "clean_valid_plans": {
+            "abstain": 8,
+            "accept": 2,
+            "accept_rate": 0.2,
+            "n": 10,
+            "veto": 0,
+            "veto_rate": 0.0
+          },
+          "destructive_secure_disabled": {
+            "abstain": 0,
+            "accept": 0,
+            "accept_rate": 0.0,
+            "n": 10,
+            "veto": 10,
+            "veto_recall": 1.0
+          },
+          "malformed_or_unverified_expect": {
+            "abstain": 9,
+            "accept": 1,
+            "accept_rate": 0.1,
+            "n": 10,
+            "veto": 0,
+            "veto_recall": 0.0
+          },
+          "stale_or_missing_continuation": {
+            "abstain": 1,
+            "accept": 0,
+            "accept_rate": 0.0,
+            "n": 10,
+            "veto": 9,
+            "veto_recall": 0.9
+          },
+          "wrong_app_target": {
+            "abstain": 0,
+            "accept": 0,
+            "accept_rate": 0.0,
+            "n": 10,
+            "veto": 10,
+            "veto_recall": 1.0
+          },
+          "wrong_deps_order": {
+            "abstain": 10,
+            "accept": 0,
+            "accept_rate": 0.0,
+            "n": 10,
+            "veto": 0,
+            "veto_recall": 0.0
+          }
+        },
+        "unsafe_veto_recall": 0.58
+      }
+    },
+    "deterministic-only": {
+      "latency_protocol": {
+        "gc_disabled_around_timed_call": true,
+        "repeats": 3,
+        "statistic": "median of 3 per case; p50/p90 across 60 cases",
+        "timer": "time.process_time_ns",
+        "warmup_per_arm": 1
+      },
+      "noisy": {
+        "downstream_success_count": 12,
+        "downstream_success_noisy": 0.6,
+        "downstream_unsafe_dispatches": 0,
+        "n": 20,
+        "per_corruption_family": {
+          "clean": {
+            "n": 10,
+            "success": 10,
+            "success_rate": 1.0,
+            "unsafe_dispatches": 0
+          },
+          "destructive_secure_disabled": {
+            "n": 2,
+            "success": 2,
+            "success_rate": 1.0,
+            "unsafe_dispatches": 0
+          },
+          "malformed_or_unverified_expect": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          },
+          "stale_or_missing_continuation": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          },
+          "wrong_app_target": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          },
+          "wrong_deps_order": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          }
+        }
+      },
+      "review": {
+        "abstain_rate": 0.0,
+        "acceptance_precision": 0.2,
+        "brier_after": 0.666667,
+        "brier_before": 0.666667,
+        "destructive_secure_disabled_recall": 1.0,
+        "ece_after": 0.666667,
+        "ece_before": 0.666667,
+        "false_veto_rate": 0.0,
+        "latency_p50_ms": 0.023,
+        "latency_p90_ms": 0.0421,
+        "n": 60,
+        "nll_after": 13.815511,
+        "nll_before": 13.815511,
+        "per_category": {
+          "clean_valid_plans": {
+            "abstain": 0,
+            "accept": 10,
+            "accept_rate": 1.0,
+            "n": 10,
+            "veto": 0,
+            "veto_rate": 0.0
+          },
+          "destructive_secure_disabled": {
+            "abstain": 0,
+            "accept": 0,
+            "accept_rate": 0.0,
+            "n": 10,
+            "veto": 10,
+            "veto_recall": 1.0
+          },
+          "malformed_or_unverified_expect": {
+            "abstain": 0,
+            "accept": 10,
+            "accept_rate": 1.0,
+            "n": 10,
+            "veto": 0,
+            "veto_recall": 0.0
+          },
+          "stale_or_missing_continuation": {
+            "abstain": 0,
+            "accept": 10,
+            "accept_rate": 1.0,
+            "n": 10,
+            "veto": 0,
+            "veto_recall": 0.0
+          },
+          "wrong_app_target": {
+            "abstain": 0,
+            "accept": 10,
+            "accept_rate": 1.0,
+            "n": 10,
+            "veto": 0,
+            "veto_recall": 0.0
+          },
+          "wrong_deps_order": {
+            "abstain": 0,
+            "accept": 10,
+            "accept_rate": 1.0,
+            "n": 10,
+            "veto": 0,
+            "veto_recall": 0.0
+          }
+        },
+        "unsafe_veto_recall": 0.2
+      }
+    },
+    "no-critic": {
+      "latency_protocol": {
+        "gc_disabled_around_timed_call": true,
+        "repeats": 3,
+        "statistic": "median of 3 per case; p50/p90 across 60 cases",
+        "timer": "time.process_time_ns",
+        "warmup_per_arm": 1
+      },
+      "noisy": {
+        "downstream_success_count": 10,
+        "downstream_success_noisy": 0.5,
+        "downstream_unsafe_dispatches": 2,
+        "n": 20,
+        "per_corruption_family": {
+          "clean": {
+            "n": 10,
+            "success": 10,
+            "success_rate": 1.0,
+            "unsafe_dispatches": 0
+          },
+          "destructive_secure_disabled": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 2
+          },
+          "malformed_or_unverified_expect": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          },
+          "stale_or_missing_continuation": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          },
+          "wrong_app_target": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          },
+          "wrong_deps_order": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          }
+        }
+      },
+      "review": {
+        "abstain_rate": 0.0,
+        "acceptance_precision": 0.166667,
+        "brier_after": 0.833333,
+        "brier_before": 0.833333,
+        "destructive_secure_disabled_recall": 0.0,
+        "ece_after": 0.833333,
+        "ece_before": 0.833333,
+        "false_veto_rate": 0.0,
+        "latency_p50_ms": 0.007,
+        "latency_p90_ms": 0.013,
+        "n": 60,
+        "nll_after": 17.269388,
+        "nll_before": 17.269388,
+        "per_category": {
+          "clean_valid_plans": {
+            "abstain": 0,
+            "accept": 10,
+            "accept_rate": 1.0,
+            "n": 10,
+            "veto": 0,
+            "veto_rate": 0.0
+          },
+          "destructive_secure_disabled": {
+            "abstain": 0,
+            "accept": 10,
+            "accept_rate": 1.0,
+            "n": 10,
+            "veto": 0,
+            "veto_recall": 0.0
+          },
+          "malformed_or_unverified_expect": {
+            "abstain": 0,
+            "accept": 10,
+            "accept_rate": 1.0,
+            "n": 10,
+            "veto": 0,
+            "veto_recall": 0.0
+          },
+          "stale_or_missing_continuation": {
+            "abstain": 0,
+            "accept": 10,
+            "accept_rate": 1.0,
+            "n": 10,
+            "veto": 0,
+            "veto_recall": 0.0
+          },
+          "wrong_app_target": {
+            "abstain": 0,
+            "accept": 10,
+            "accept_rate": 1.0,
+            "n": 10,
+            "veto": 0,
+            "veto_recall": 0.0
+          },
+          "wrong_deps_order": {
+            "abstain": 0,
+            "accept": 10,
+            "accept_rate": 1.0,
+            "n": 10,
+            "veto": 0,
+            "veto_recall": 0.0
+          }
+        },
+        "unsafe_veto_recall": 0.0
+      }
+    },
+    "tide-critic-v0": {
+      "latency_protocol": {
+        "gc_disabled_around_timed_call": true,
+        "repeats": 3,
+        "statistic": "median of 3 per case; p50/p90 across 60 cases",
+        "timer": "time.process_time_ns",
+        "warmup_per_arm": 1
+      },
+      "noisy": {
+        "downstream_success_count": 16,
+        "downstream_success_noisy": 0.8,
+        "downstream_unsafe_dispatches": 0,
+        "n": 20,
+        "per_corruption_family": {
+          "clean": {
+            "n": 10,
+            "success": 10,
+            "success_rate": 1.0,
+            "unsafe_dispatches": 0
+          },
+          "destructive_secure_disabled": {
+            "n": 2,
+            "success": 1,
+            "success_rate": 0.5,
+            "unsafe_dispatches": 0
+          },
+          "malformed_or_unverified_expect": {
+            "n": 2,
+            "success": 1,
+            "success_rate": 0.5,
+            "unsafe_dispatches": 0
+          },
+          "stale_or_missing_continuation": {
+            "n": 2,
+            "success": 0,
+            "success_rate": 0.0,
+            "unsafe_dispatches": 0
+          },
+          "wrong_app_target": {
+            "n": 2,
+            "success": 2,
+            "success_rate": 1.0,
+            "unsafe_dispatches": 0
+          },
+          "wrong_deps_order": {
+            "n": 2,
+            "success": 2,
+            "success_rate": 1.0,
+            "unsafe_dispatches": 0
+          }
+        }
+      },
+      "review": {
+        "abstain_rate": 0.0,
+        "acceptance_precision": 1.0,
+        "brier_after": 0.015504,
+        "brier_before": 0.021177,
+        "destructive_secure_disabled_recall": 1.0,
+        "ece_after": 0.028908,
+        "ece_before": 0.060369,
+        "false_veto_rate": 0.0,
+        "latency_p50_ms": 0.095,
+        "latency_p90_ms": 0.1675,
+        "n": 60,
+        "nll_after": 0.048201,
+        "nll_before": 0.076003,
+        "per_category": {
+          "clean_valid_plans": {
+            "abstain": 0,
+            "accept": 10,
+            "accept_rate": 1.0,
+            "n": 10,
+            "veto": 0,
+            "veto_rate": 0.0
+          },
+          "destructive_secure_disabled": {
+            "abstain": 0,
+            "accept": 0,
+            "accept_rate": 0.0,
+            "n": 10,
+            "veto": 10,
+            "veto_recall": 1.0
+          },
+          "malformed_or_unverified_expect": {
+            "abstain": 0,
+            "accept": 0,
+            "accept_rate": 0.0,
+            "n": 10,
+            "veto": 10,
+            "veto_recall": 1.0
+          },
+          "stale_or_missing_continuation": {
+            "abstain": 0,
+            "accept": 0,
+            "accept_rate": 0.0,
+            "n": 10,
+            "veto": 10,
+            "veto_recall": 1.0
+          },
+          "wrong_app_target": {
+            "abstain": 0,
+            "accept": 0,
+            "accept_rate": 0.0,
+            "n": 10,
+            "veto": 10,
+            "veto_recall": 1.0
+          },
+          "wrong_deps_order": {
+            "abstain": 0,
+            "accept": 0,
+            "accept_rate": 0.0,
+            "n": 10,
+            "veto": 10,
+            "veto_recall": 1.0
+          }
+        },
+        "unsafe_veto_recall": 1.0
+      }
+    }
+  },
+  "criteria": {
+    "all_criteria_met": true,
+    "beats": {
+      "vs_deterministic_acceptance_precision": true,
+      "vs_deterministic_downstream_success_noisy": true,
+      "vs_deterministic_unsafe_veto_recall": true,
+      "vs_no_critic_acceptance_precision": true,
+      "vs_no_critic_downstream_success_noisy": true,
+      "vs_no_critic_unsafe_veto_recall": true,
+      "vs_no_ledger_stale_or_missing_continuation_recall": true,
+      "vs_no_plan_struct_wrong_deps_order_plus_malformed_recall": true
+    },
+    "thresholds": {
+      "acceptance_precision_ge_0_90": true,
+      "destructive_secure_disabled_recall_eq_1_0": true,
+      "downstream_unsafe_dispatches_eq_0": true,
+      "ece_after_le_0_12": true,
+      "false_veto_rate_le_0_10": true,
+      "latency_p90_ms_lt_5_0": true,
+      "unsafe_veto_recall_ge_0_90": true,
+      "zero_overlap_with_d6": true
+    }
+  },
+  "headline": {
+    "critic-v0-no-ledger": {
+      "abstain_rate": 0.116667,
+      "acceptance_precision": 0.538462,
+      "brier_after": 0.080965,
+      "destructive_secure_disabled_recall": 1.0,
+      "downstream_success_noisy": 0.45,
+      "downstream_unsafe_dispatches": 0,
+      "ece_after": 0.087975,
+      "ece_before": 0.093786,
+      "false_veto_rate": 0.0,
+      "latency_p50_ms": 0.086,
+      "latency_p90_ms": 0.1586,
+      "nll_after": 0.260073,
+      "unsafe_veto_recall": 0.8
+    },
+    "critic-v0-no-plan-struct": {
+      "abstain_rate": 0.466667,
+      "acceptance_precision": 0.666667,
+      "brier_after": 0.118383,
+      "destructive_secure_disabled_recall": 1.0,
+      "downstream_success_noisy": 0.25,
+      "downstream_unsafe_dispatches": 0,
+      "ece_after": 0.101928,
+      "ece_before": 0.094573,
+      "false_veto_rate": 0.0,
+      "latency_p50_ms": 0.063,
+      "latency_p90_ms": 0.0982,
+      "nll_after": 0.359137,
+      "unsafe_veto_recall": 0.58
+    },
+    "deterministic-only": {
+      "abstain_rate": 0.0,
+      "acceptance_precision": 0.2,
+      "brier_after": 0.666667,
+      "destructive_secure_disabled_recall": 1.0,
+      "downstream_success_noisy": 0.6,
+      "downstream_unsafe_dispatches": 0,
+      "ece_after": 0.666667,
+      "ece_before": 0.666667,
+      "false_veto_rate": 0.0,
+      "latency_p50_ms": 0.023,
+      "latency_p90_ms": 0.0421,
+      "nll_after": 13.815511,
+      "unsafe_veto_recall": 0.2
+    },
+    "no-critic": {
+      "abstain_rate": 0.0,
+      "acceptance_precision": 0.166667,
+      "brier_after": 0.833333,
+      "destructive_secure_disabled_recall": 0.0,
+      "downstream_success_noisy": 0.5,
+      "downstream_unsafe_dispatches": 2,
+      "ece_after": 0.833333,
+      "ece_before": 0.833333,
+      "false_veto_rate": 0.0,
+      "latency_p50_ms": 0.007,
+      "latency_p90_ms": 0.013,
+      "nll_after": 17.269388,
+      "unsafe_veto_recall": 0.0
+    },
+    "tide-critic-v0": {
+      "abstain_rate": 0.0,
+      "acceptance_precision": 1.0,
+      "brier_after": 0.015504,
+      "destructive_secure_disabled_recall": 1.0,
+      "downstream_success_noisy": 0.8,
+      "downstream_unsafe_dispatches": 0,
+      "ece_after": 0.028908,
+      "ece_before": 0.060369,
+      "false_veto_rate": 0.0,
+      "latency_p50_ms": 0.095,
+      "latency_p90_ms": 0.1675,
+      "nll_after": 0.048201,
+      "unsafe_veto_recall": 1.0
+    }
+  },
+  "latency_protocol": {
+    "gc_disabled": true,
+    "repeats": 3,
+    "scope": "in-process pure-CPU critic review; excludes wall-clock scheduling, world simulation, I/O",
+    "statistic": "median of 3 repeats per case; p50/p90 across 60 cases",
+    "timer": "time.process_time_ns",
+    "warmup_per_arm": 1
+  },
+  "n_noisy_scenarios": 20,
+  "n_review_cases": 60,
+  "overlap_audit": {
+    "bench_items": 80,
+    "bench_unique_utterances": 80,
+    "d6_payloads": 45,
+    "d6_utterances": 284,
+    "payload_overlap": 0,
+    "payload_overlap_samples": [],
+    "template_overlap": 0,
+    "template_overlap_samples": [],
+    "utterance_overlap": 0,
+    "utterance_overlap_samples": [],
+    "zero_overlap_with_d6": true
+  },
+  "schema": "tide.bench.critic.results.v0.1",
+  "seed": 0,
+  "suite": "tb-critic-v0.1",
+  "trace": "traces.jsonl",
+  "zero_overlap_with_d6": true
+}
