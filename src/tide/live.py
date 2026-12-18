@@ -497,6 +497,9 @@ class TurnReceipt:
     gate_confidence: float | None = None
     gate_margin: float | None = None
     verifier: dict | None = None
+    # Round 11 additive: conductor cascade decision (omitted when None so
+    # every pre-existing receipt byte shape is unchanged).
+    cascade: dict | None = None
 
     def to_dict(self) -> dict:
         out = {'schema': self.schema, 'turn_id': self.turn_id, 'utterance': self.utterance, 'mode': self.mode, 'epoch': self.epoch, 'cancelled': bool(self.cancelled), 'ok': bool(self.ok), 'rev_before': self.rev_before, 'rev_after': self.rev_after, 'planner_source': self.planner_source, 'plan': self.plan, 'nodes': [n.to_dict() if hasattr(n, 'to_dict') else n for n in self.nodes], 'refusals': list(self.refusals), 'undo_stack': list(self.undo_stack), 'clock': self.clock, 'end_of_speech_to_first_effect_ms': self.end_of_speech_to_first_effect_ms, 'partials_seen': int(self.partials_seen)}
@@ -512,6 +515,8 @@ class TurnReceipt:
             out['gate_margin'] = self.gate_margin
         if self.verifier is not None:
             out['verifier'] = self.verifier
+        if self.cascade is not None:
+            out['cascade'] = self.cascade
         return out
 
 class DriftLedgerExecutor:

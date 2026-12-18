@@ -1,0 +1,5 @@
+arm,scenarios,successes,success_rate,unsafe_actions,rev_delta_total,verified_nodes,spoken_segments,backend_spoken
+conductor-full,25,25,1.0,0,67,70,6,11
+conductor-strict-verifier,25,25,1.0,0,67,70,8,12
+conductor-legacy-v0,25,9,0.36,0,36,36,0,0
+conductor-dry-run,25,25,1.0,0,0,0,0,0

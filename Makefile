@@ -1,4 +1,4 @@
-.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo
+.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check
 
 PYTHON ?= python3
 
@@ -76,3 +76,12 @@ bench-planner:
 
 planner-demo:
 	PYTHONPATH=src $(PYTHON) examples/planner_v1_demo.py
+
+bench-conductor:
+	PYTHONPATH=src:. $(PYTHON) -m bench.conductor.run --out bench/conductor/out
+
+conductor-demo:
+	PYTHONPATH=src $(PYTHON) examples/conductor_demo.py
+
+conductor-check:
+	PYTHONPATH=src $(PYTHON) -m tide.conductor --check

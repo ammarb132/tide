@@ -738,6 +738,28 @@ the round-7 **output** test double; the existing `tide.FakeSpeechBackend` /
 
 ---
 
+### 6.8 Additive round-11 `TurnReceipt.cascade` (no schema break)
+
+`tide.receipt.v0` is unchanged.  `TurnReceipt.cascade` is an optional object that is
+**omitted from `to_dict()` whenever it is `None`**, so every Round 3–10 receipt keeps
+its exact byte shape.  When present it records the transparent conductor decision:
+
+```json
+{"plan": {"schema": "tide.plan.v0", "nodes": [...]},
+ "planner_source": "tide-plan-v1 | gate_v1 | l0 | refusal | confirmed | denied | ...",
+ "selected_stage": "safety_refusal | l0 | gate_v1 | planner_v0 | planner_v1 | abstain | confirmed | confirmation_refused | denied",
+ "l0_matched": false, "gate_abstained": true, "gate_confidence": 0.29,
+ "gate_margin": 0.12, "planner_abstained": false, "planner_confidence": 0.9852,
+ "planner_world": "MultiAppWorld", "reason": "planner_dag_dominance",
+ "latency_ms": 1.234}
+```
+
+`PendingConfirmation` is conductor session state (not a new protocol schema); it is
+exposed additively in `TideConductor.status()` as `pending_confirmation` (or `null`),
+in `history()` and as `TideConductor.pending_confirmation`.  No `tide.state.v0`,
+`tide.action.v0`, `tide.plan.v0`, `tide.event.v0`, `tide.delta.v0` or `tide.receipt.v0`
+schema string or required field changed.
+
 ## 7. Versioning
 
 - `tide.state.v0`, `tide.action.v0`, `tide.trace.v0`, `tide.plan.v0`, `tide.event.v0`,
@@ -1026,3 +1048,71 @@ offline and quiet.
   PCM streaming, `pcm_first_frame` timestamping, headless WAV writing and mid-stream
   stop.  See `CURRENT.md` / `README.md` Round 7 for the observed numbers and the
   explicit list of what was not exercised.
+
+### 8.5 Conductor orchestration, profile and confirmation invariants (round 11)
+
+- **Single safe-by-default entry point.**  `tide.conductor.TideConductor` wires the
+  Round 1–10 modules behind one session/CLI (`python -m tide.conductor` and
+  `python -m tide`).  Import is pure stdlib.  Default profile **`safe-dry-run`** is
+  `live=False` (dry-run, zero dispatch, zero rev delta), `speak="off"` (quiet), and
+  `allow_destructive=False`.  Named profiles: `safe-dry-run`, `sim-full`, `sim-duplex`,
+  `browser-full`, `mac-dry-run`, `mac-live`.  `ConductorConfig` hard-validates world /
+  browser backend / gate / planner / verifier / speculate / speak modes.  macOS built-in
+  TTS names (`say`, `macos`, `mac_say`, `nsspeech`, `avspeech`, `system`) are rejected
+  with `ValueError` (CLI exit `2`); no built-in TTS is invoked anywhere in the conductor.
+- **Decision cascade.**  Stage 0 refuses empty or destructive-intent utterances with a
+  read-risk `ask` (`{"op":"ask"}`, `expect {"eq":["asked",true]}`, no dispatch).  Stage 1
+  is the grounded `plan_l0` fast path (skipped for multi-tab `BrowserWorld`).  Stage 2
+  arbitrates `tide-gate-v1` and `tide-plan-v0/v1` using the real `LedgerContext`:
+  (1) **safety dominance** — a planner safety refusal (`reason=="safety_refusal"` or a
+  safe ask with a `destructive_intent`/`secure_target`/`disabled_target` note) always
+  wins and is never overridden by the gate; (2) **DAG/multi-surface dominance** — a
+  confident non-abstained planner plan wins when it has >1 node, the world is
+  `BrowserWorld`, or the gate is absent/abstained/below `gate_fastpath_min_conf`
+  (default 0.75); (3) **single-step gate fast path** — a confident non-ask/non-done gate
+  action at/above the threshold is wrapped as a validated one-node `tide.plan.v0` with
+  `gate_confidence`/`gate_margin`; (4) **fallback** — confident planner, then gate, else
+  a safe read-risk abstention ask.  Ask/refusal nodes are never sent to a world and
+  never change the ledger (`refusals` is non-empty in the receipt).
+- **Confirmation state machine.**  A safety-refusal turn records `PendingConfirmation`
+  (`turn_id`, `utterance`, `reason`, `risk`, `rev`, `plan`, `created_at`); destructive
+  intent uses `risk="destructive"`.  `confirm_pending()` / `"confirm"` /
+  `"yes, proceed"` with `risk=="destructive"` and `allow_destructive=False` returns a
+  clean refusal (`planner_source="confirmation_refused"`,
+  `error="destructive action requires allow_destructive=True"`) with zero dispatch and
+  keeps the pending guard intact.  `deny_pending()` / `"no"` / `"cancel"`, any new
+  unrelated request, or an external revision advance clears/invalidates the pending
+  confirmation with zero dispatch.  If the pending plan is valid and the ledger
+  revision still matches and destructive execution is allowed, it executes with
+  `planner_source="confirmed"`, then clears; a stale revision is refused, never replayed.
+- **Execution backends.**  `_LedgerSpecAdapter` is a thin deterministic-world shim for
+  `tide.speculate.Speculator` only (allowlisted speculative pre-execution + verified
+  inverse rollback; `last_mapped=None`).  Committed execution goes through
+  `_ConductorLedgerExecutor`, which delegates to the real
+  `tide.executor.LedgerExecutor` for `TideSim`/`MultiAppWorld`/`BrowserWorld` (single
+  source of truth for risk/loop/key-rev/`expect`/six-clock/`VerifierV0` logic) and to
+  `DriftLedgerExecutor` for live mac (`MacObserver` + `DriftEngine`; `mac-live` requires
+  `tide.mac.trust()`, otherwise refused with exit `1` and zero dispatch).  Dry-run
+  evaluates cancel/ask/destructive/stale-rev guards and emits `dry_run` NodeReceipts
+  (`verified=False`) without calling `ledger.apply` or the world (zero rev delta).  Live
+  execution captures `NodeReceipt` + verifier + undoable, fires `on_node_complete` for
+  early verified speech, and honors seeded speculative own revisions in the stale-rev
+  guard.  `VerifierV0` `advisory` never changes outcome; `strict` may only downgrade
+  `verified=True→False` on a confident non-abstained failed verdict and never upgrades
+  a failed deterministic `expect`.
+- **Full-duplex voice.**  `VoicePipeline` drives the conductor: streaming partials go
+  through `StreamIntentBuffer` + `Speculator`; finals commit through the cascade;
+  VAD `speech_start` always calls `stop_speaking("barge_in")` even when
+  `buffer.in_flight is None` (TTS from a completed turn may still be playing), stamping
+  `barge_in_stop_ms`; spoken cancel/final `stop` rolls back active speculation, stops
+  TTS and emits a cancelled `voice_cancel` receipt with zero dispatch.  TTS output is
+  local (`fake`/`phonon`/`kokoro`) or silent (`off`/`dry_run`); macOS built-in speech
+  synthesis is disallowed.
+- **Evidence and honest scope.**  Locked `tb-conductor-v0.1` (`bench/conductor/`, 25
+  scenarios, 4 arms) and `examples/conductor_demo.py` (6 self-verifying offline
+  scenarios) report run-of-record numbers in `CURRENT.md`/`README.md` and
+  `bench/conductor/README.md`.  Those runs use deterministic in-process worlds and
+  timer-based fake audio; real headless Chromium is only an optional separately
+  exercised path, and live microphone, neural SFT planners and real-desktop multi-app
+  live dispatch remain unexercised.
+

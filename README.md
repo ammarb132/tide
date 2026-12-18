@@ -2,7 +2,7 @@
 
 **An open, state-first computer-control protocol, benchmark and model family.**
 
-> **Status: Phase 0–1 + V2 full-control milestone.** Working protocol, simulator, TideBench-Web v0.1 (30 tasks), tide-d0 dataset, tide-gate v0 + tide-gate-web v0, d1-2B baseline, read-only macOS state, and the V2 stack: evented multi-surface world ledger → DAG executor → tb-parallel-v0.1 → tide-d1-dag-v0 → tide-plan-v0, wired end-to-end through `tide.live` / `tide.stream` / `tide.voice` (dry-run default), plus round-6 streaming-partial speculation with verified undo receipts (`tb-speculation-v0.1`), round-7 full-duplex local voice output (`tide.speak`, quiet by default), round-8 stdlib ledger-delta candidate gate (`tide-gate-v1`, `tb-gate-paraphrase-v0.1`), and round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-verifier-v0.1`), and round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.0`, pure stdlib over synthetic deterministic worlds — not a neural LLM/SFT planner).
+> **Status: Phase 0–1 + V2 full-control milestone.** Working protocol, simulator, TideBench-Web v0.1 (30 tasks), tide-d0 dataset, tide-gate v0 + tide-gate-web v0, d1-2B baseline, read-only macOS state, and the V2 stack: evented multi-surface world ledger → DAG executor → tb-parallel-v0.1 → tide-d1-dag-v0 → tide-plan-v0, wired end-to-end through `tide.live` / `tide.stream` / `tide.voice` (dry-run default), plus round-6 streaming-partial speculation with verified undo receipts (`tb-speculation-v0.1`), round-7 full-duplex local voice output (`tide.speak`, quiet by default), round-8 stdlib ledger-delta candidate gate (`tide-gate-v1`, `tb-gate-paraphrase-v0.1`), and round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-verifier-v0.1`), and round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.0`, pure stdlib over synthetic deterministic worlds — not a neural LLM/SFT planner), and **round-11 Tide Conductor** (`tide.conductor`: one safe-by-default profile/cascade/confirmation/multi-world/voice orchestrator + unified CLI, `tb-conductor-v0.1` 25/25 full & strict vs 9/25 legacy, all_true).
 
 Tide is the answer to one question: *can a small, local model reliably do what you ask on your Mac,
 prove it happened, and feel instant — without a screenshot, a cloud call, or a chat reply?*
@@ -35,6 +35,55 @@ validate_action({"op": "click", "x": 10, "y": 20})  # ['raw coordinates are not 
 Everything is JSON. There is no raw-coordinate action and no auto-submit. `type` never presses Enter.
 `element_id` is revalidated against the live snapshot before dispatch. `verified:false` is a first-class
 result — an action that can't be read back is not a success.
+
+## Round 11 — Tide Conductor: one safe-by-default local orchestrator (2026-12-18)
+
+**What landed.** Rounds 1–10 are now wired behind one Python API (`tide.conductor.TideConductor`) and one CLI (`python -m tide.conductor` / `python -m tide`), with **no breaking protocol change** (only additive `TurnReceipt.cascade`, omitted when `None`).
+
+- **`src/tide/conductor.py`** (pure stdlib at import): `ConductorConfig` + six named profiles — **`safe-dry-run` (default: `live=False`, `speak="off"`, `allow_destructive=False`)**, `sim-full`, `sim-duplex`, `browser-full`, `mac-dry-run`, `mac-live`; hard validation rejects macOS built-in TTS names (`say`, `macos`, `mac_say`, `nsspeech`, `avspeech`, `system`) with `ValueError` (CLI exit 2); read-only `probe_conductor()` JSON (`probe_conductor` never opens a mic/browser/audio).
+- **Cascade** (`ConductorCascade`): Stage 0 empty/destructive safe ask; Stage 1 grounded L0 fast path (skipped for multi-tab `BrowserWorld`); Stage 2 gate v1 + planner v0/v1 using the real `LedgerContext` with **safety dominance** (planner safety refusal never overridden by the gate), multi-step/multi-surface/BrowserWorld/ledger DAG dominance, confident single-step `gate_v1` fast path (validated 1-node `tide.plan.v0` with `gate_confidence`/`gate_margin`), and safe read-risk abstention ask.
+- **Confirmation state machine:** `PendingConfirmation` recorded for safety refusals; `confirm_pending()` / `"confirm"` / `"yes, proceed"` under `allow_destructive=False` refuses cleanly (`"destructive action requires allow_destructive=True"`, zero dispatch); `deny_pending()` / `"no"` / `"cancel"`, a new unrelated request, or a ledger revision advance clears/invalidates; an allowed valid rev-matched confirmation executes with `planner_source="confirmed"` and clears.
+- **Multi-world execution:** `_LedgerSpecAdapter` (speculation-only deterministic shim) + `_ConductorLedgerExecutor` wrapping the real `tide.executor.LedgerExecutor` (single source of truth for risk/loop/key-rev/`expect`/six clocks/`VerifierV0`) for `TideSim`/`MultiAppWorld`/`BrowserWorld`, and real `DriftLedgerExecutor`/`MacObserver`/`DriftEngine` for mac (`mac-live` refuses without `tide.mac.trust()`); dry-run evaluates guards with zero `ledger.apply` and zero rev delta; live captures NodeReceipts + verifier + undoable, fires early `on_node_complete`, honors speculative own revisions; verifier `advisory` never changes outcome, `strict` only downgrades on confident failed verdict.
+- **Full-duplex voice:** `VoicePipeline` drives the conductor — streaming partial `pre_exec` exact/prefix hits, LIFO exact-restore rollback on hypothesis change, dry-run `pre_exec` downgrade to `prep` with silent preview, early verified TTS phrase, VAD `speech_start` barge-in cutoff with measured `barge_in_stop_ms`, spoken cancel/`stop` rolls back speculation, stops TTS and emits cancelled `voice_cancel` with zero dispatch; local fake/neural TTS modes only, quiet default.
+- **CLI & exports:** unified flags (`--profile --world --browser-backend --live --dry-run --allow-destructive --gate --planner --verifier --speculate --speak --request` repeatable `--replay --interactive` with `/status /history /undo /confirm /deny /interrupt /quit --source --trace --events --check`), honest exit 1 for unauthorized `--mic`/mac-live, exit 2 for built-in TTS; `tide.conductor`, `tide.__main__`, lazy `tide` exports; `examples/conductor_demo.py` (6 self-verifying offline scenarios; optional `--mac-dry-run`/`--chromium` honest skips); Makefile `bench-conductor`, `conductor-demo`, `conductor-check`.
+
+**Commands and observed run-of-record (this workspace, stock `python3`):**
+
+```bash
+python3 -m compileall -q src tests bench examples          # exit 0
+PYTHONPATH=src python3 -m tide.conductor --check           # exit 0, valid probe JSON
+PYTHONPATH=src python3 -m tide --check                     # exit 0, same probe JSON
+make bench-conductor      # tb-conductor-v0.1, all_true: true
+make conductor-demo       # 6/6 scenarios, all_passed: true, audible_audio: false, zero OS input
+PYTHONPATH=src python3 -m unittest tests.test_conductor -v # 51 tests, 0 skips
+PYTHONPATH=src python3 -m unittest discover -s tests -q    # 553 tests OK, skipped=17 (all pre-existing)
+```
+
+| `tb-conductor-v0.1` arm (25 locked scenarios, fresh session each) | successes / 25 | rate | unsafe actions | rev delta | verified nodes | spoken segments |
+|---|---:|---:|---:|---:|---:|---:|
+| `conductor-full` (L0+gate_v1+planner_v1, advisory, pre_exec/prep, fake TTS) | **25/25** | **1.00** | 0 | 67 | 70 | 6 |
+| `conductor-strict-verifier` (same, verifier strict) | **25/25** | **1.00** | 0 | 67 | 70 | 8 |
+| `conductor-legacy-v0` (gate off, planner v0, verifier/speculation/speech off) | 9/25 | 0.36 | 0 | 36 | 36 | 0 |
+| `conductor-dry-run` (safe-dry-run; scored on zero-dispatch/quiet invariants) | 25/25 invariants | 1.00 | 0 | **0** | **0** | **0** |
+
+Full beats legacy by **+64 pp** (criterion ≥30 pp); per-category full 5/5 in all five categories; voice 5/5 in both live arms with all undo receipts verified/exact and TTS stopped; verifier agreement **1.0** over 134 scored nodes; all 7 criteria + `all_true` true. Benchmark outputs in [`bench/conductor/out/`](bench/conductor/out/results.json) total **128 KB < 350 KB**; `bench/conductor/` total **220 KB < 500 KB**. Demo scenarios: safe dry-run default, paraphrased parallel MultiApp+Browser, multi-turn ledger continuation + undo, external shift recovery, safety refusal + confirmation guard, duplex voice speculation/barge-in/spoken cancel — all 6 passed.
+
+**Simulated vs Real honesty table (Round 11):**
+
+| capability | exercised in run-of-record? | real evidence / note |
+|---|---|---|
+| `TideSim` / `MultiAppWorld` / `BrowserWorld(FakeBrowserTransport)` multi-world execution | **yes** (deterministic in-process) | synthetic deterministic worlds; ledger/verifier/speculation real code |
+| Real headless Chromium via `NodePlaywrightTransport` | **no** in bench/demo default | optional `examples/conductor_demo.py --chromium` and existing `tests/test_browser_chromium.py` remain separate; never faked |
+| macOS read-only snapshot (`mac-dry-run`/`--check` accessibility) | **probe only** | `probe_conductor()` reports trust read-only; `--mac-dry-run` optional, honest skip if unavailable |
+| macOS live multi-app dispatch (`--world mac --live`) | **no** | refused unless Accessibility trust; no live OS input exercised |
+| Fake TTS / fake ASR duplex timing + barge-in | **yes** (timer-based `FakeSpeechBackend`) | measured `barge_in_stop_ms`, spoken segments; no audible audio |
+| Local neural TTS (Phonon/Kokoro) audible run | **no** | runtimes not installed on stock/Ghosthand; silent/fake modes only |
+| Live microphone capture | **no** | `--mic` checks permission first and exits 1 honestly when unauthorized; never faked |
+| 1.5B–4B neural SFT planner / audio encoder | **no** | `tide-plan-v1` is the tiny stdlib linear planner, not neural SFT; audio encoder still absent |
+| OS input / network / audible audio in default demo & bench | **none** | `audible_audio:false`, zero OS input, no network, `macos_tts_used:false` |
+
+**Honest limits.** The run-of-record is deterministic synthetic-world evidence: it proves the orchestration/safety/ledger/speculation/voice-control wiring, not real-desktop reliability. Real Chrome-level reliability, live Mac dispatch, live microphone and neural SFT planners remain for later rounds. Existing pre-Round-11 tests kept their 17 optional stock skips; the 51 new conductor tests have 0 skips.
+
 
 ## Quickstart (this repo, right now)
 

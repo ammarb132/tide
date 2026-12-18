@@ -170,6 +170,19 @@ def __getattr__(name: str):
         from . import verifier
 
         return getattr(verifier, name)
+    if name in (
+        "TideConductor",
+        "ConductorConfig",
+        "CONDUCTOR_PROFILES",
+        "profile_config",
+        "CascadeDecision",
+        "ConductorCascade",
+        "PendingConfirmation",
+        "probe_conductor",
+    ):
+        from . import conductor
+
+        return getattr(conductor, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
@@ -272,6 +285,14 @@ __all__ = [
     "VERIFIER_ERROR",
     "derive_expected_diff",
     "extract_verifier_features",
+    "TideConductor",
+    "ConductorConfig",
+    "CONDUCTOR_PROFILES",
+    "profile_config",
+    "CascadeDecision",
+    "ConductorCascade",
+    "PendingConfirmation",
+    "probe_conductor",
     "PlannerV1",
     "PlanDecision",
     "extract_planner_features_v1",
