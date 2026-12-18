@@ -27,3 +27,9 @@ browser-demo:
 
 bench-parallel-web:
 	PYTHONPATH=src python3 bench/parallel_web/run.py --policies scripted-dag,scripted-serial,zero
+
+speculation-demo:
+	PYTHONPATH=src python3 examples/speculation_demo.py
+
+bench-speculation:
+	PYTHONPATH=src python3 bench/speculation/run.py --policies baseline,prep,pre_exec

@@ -418,6 +418,63 @@ become `cancelled` (same control plane as the round-3 second-final barge-in). A
 high-confidence (≥0.85) cancel partial while a turn is in flight also interrupts.
 Partials remain read-only hypotheses: zero dispatch, `partials_seen` is reported on the final.
 
+### 6.3 Additive `speculation` field and `UndoReceipt` on `tide.receipt.v0` (round 6)
+
+Round 6 adds two optional, additive fields without changing `tide.receipt.v0` or any input schema:
+
+| location | field | serialization |
+|---|---|---|
+| `TurnReceipt` | `speculation: dict \| None` | `to_dict()` includes `"speculation"` **only when not `None`** (so `speculate="off"` receipts are byte-shape unchanged) |
+| `NodeReceipt` | `speculated: bool = False` | `to_dict()` includes `"speculated": true` **only when true** (adopted speculative nodes) |
+
+`TurnReceipt.speculation` is the JSON form of `tide.speculate.SpeculationSummary`:
+
+```json
+"speculation": {
+  "mode": "pre_exec", "configured_mode": "pre_exec", "dry_run_downgraded": false,
+  "outcome": "hit", "prep_hits": 0, "prep_discards": 0, "pre_executed": 1,
+  "adopted_nodes": ["scroll_down"], "undone_nodes": [], "blocked_nodes": [],
+  "undo_receipts": [], "first_effect_lead_ms": 2.507,
+  "commit_to_first_effect_ms": 0.0, "applied_nodes": [{"id": "scroll_down", "op": "scroll"}],
+  "dispatched_now": 0, "prepared": true
+}
+```
+
+`outcome` is one of `none | prep_hit | prep_discarded | hit | prefix_hit | undone | cancelled |
+blocked`. `blocked_nodes` records gate/ineligible/refused hypotheses (`id`, `op`, `reason`, `kind`);
+`adopted_nodes` lists speculative nodes reused without re-execution; `undone_nodes` lists nodes
+that received a verified undo. `applied_nodes`, `dispatched_now`, and `prepared` are additive
+telemetry for partial events (`dispatched_now` is the number of speculative dispatches in this
+partial callback, 0 in dry-run/prep; `VoicePipeline` forwards it as `partial.dispatch`).
+
+Each `UndoReceipt` is a self-describing rollback record:
+
+```json
+{
+  "node_id": "scroll_down", "op": "scroll", "key": "chrome",
+  "action": {"op": "scroll", "direction": "down", "amount": 3},
+  "inverse_action": {"op": "scroll", "direction": "up", "amount": 3},
+  "reason": "hypothesis_changed", "status": "undone",
+  "ok": true, "verified": true, "exact_restore": true,
+  "before_hash": "…", "spec_after_hash": "…", "undo_after_hash": "…",
+  "spec_rev": 2, "undo_rev": 3, "elapsed_ms": 20.1, "error": null
+}
+```
+
+| field | meaning |
+|---|---|
+| `reason` | `hypothesis_changed`, `cancelled`, `barge_in`, `safety_guard`, `stale_rev`, `excess_prefix` |
+| `status` | `undone` (inverse verified), `failed`, `skipped_external_change` (external edit on same key — never clobbered), `skipped_dry_run` |
+| `verified` / `exact_restore` | inverse action read-back changed state / full-state hash equals the pre-speculation hash. Cold `open_app` rollback refocuses the prior app and never quits it, so it is `verified:true` with `exact_restore:false` |
+| `before_hash`, `spec_after_hash`, `undo_after_hash` | state digests before speculation, after the speculative action, and after undo |
+| `spec_rev` / `undo_rev` | ledger revisions of `cause:"speculate:<node_id>"` and `cause:"speculate_undo:<node_id>"` (the latter `null` when skipped) |
+
+`TurnReceipt.undo_stack` remains `list[str]` of node ids; it is not replaced by undo receipts.
+`LiveSession.undo_receipts` accumulates `UndoReceipt` objects; `status()` adds
+`"speculate": "off" | "prep" | "pre_exec"` and `"undo_receipts": <count>`.
+`VoicePipeline` partial events include `speculation` when active; voice-cancel receipts attach
+the rollback summary (including `undo_receipts`) to `cancelled` receipts.
+
 ---
 
 ## 7. Versioning
@@ -541,3 +598,69 @@ shared machine absolute wall times vary substantially run to run; the raw CSV/JS
 handlers contain no sleeps. The snapshot benchmark (`python -m tide.browser --bench-snapshot
 --nodes 500 --iters 20 --backend chromium`) reports cold live-DOM extraction (`cold_*`) vs a
 warm cached merged `BrowserWorld.snapshot()` and `Ledger.snapshot()`/`delta()` reads.
+
+
+### 8.3 Speculation modes, safety allowlist, undo receipts and TTFE timing (round 6)
+
+**Modes.** `tide.speculate` (pure stdlib at import) exposes `SPECULATION_MODES = ("off", "prep",
+"pre_exec")` and `SpeculationPolicy(mode, min_conf=0.85, min_stable_partials=2,
+max_speculative_nodes=2, allow_open_app_launch=True)`. `LiveSession(speculate="off")` is the default
+and preserves round-3/4 behavior; `python -m tide.live` and `python -m tide.voice` accept
+`--speculate {off,prep,pre_exec}` (default `off`).
+
+- `off` — no `Speculator`; partials remain read-only hypotheses; no additive receipt fields.
+- `prep` — during partials run the planner and pre-map nodes into a `PreparedPlan` cached by
+  `(utterance_norm, plan_rev, state_hash, epoch)`. At commit a matching utterance/revision/epoch
+  reuses the plan and `DriftLedgerExecutor` skips redundant `map_action` (`prep_hit`); a changed
+  final, external revision, or bumped epoch discards it (`prep_discarded`). Zero dispatch.
+- `pre_exec` — additionally executes only allowlisted nodes after confidence `>= min_conf`,
+  `stable_partials >= min_stable_partials`, and an unchanged `CancelEpoch`. **Dry-run
+  (`live=False`) downgrades to `prep`**: sets `dry_run_downgraded=true`, effective `mode:"prep"`,
+  configured mode `"pre_exec"`, dispatches zero calls and never advances the ledger.
+
+**Safety allowlist / denylist.** `SPECULATIVE_PRE_EXEC_OPS = {focus_window, scroll, set_window,
+open_app}`; `NEVER_SPECULATE_OPS = {type, press, click, undo, ask, wait, done}`. A node is eligible
+only if (1) the utterance has no destructive intent, (2) node risk is not `destructive`,
+(3) `validate_action` passes (no raw coordinates), (4) `map_action` succeeds against the live
+current snapshot (secure/disabled/missing clicks are refused), and (5) `compute_inverse_action`
+finds an inverse: scroll opposite direction/same amount (up at top is blocked); focus back to the
+prior non-empty app; set-window back to the prior geometry placement inferred from `GEOMETRY`;
+open-app back to the prior app (already-open is exact; cold launch is allowed only when
+`allow_open_app_launch` and is honestly `exact_restore_expected=false`; rollback **never** calls
+quit). Unknown prior bounds/app, same target, or any non-allowlisted op stays `prep_only`.
+`classify_node_speculation` returns `("pre_exec", inverse, exact, reason)` or
+`("prep_only" | "blocked", None, False, reason)`.
+
+**Execution and ledger causes.** Every speculative dispatch is executed by the same
+`DriftEngine.execute` with read-back verification and ingested with
+`source:"speculate"`, `cause:"speculate:<node_id>"`, `key=node.key`; its revision is in the
+speculator's `own_revs`. On commit, the final plan is compared against the baseline-state plan by
+canonical `(op, normalized action, key)`. A matching prefix is adopted as `NodeReceipt`s with
+`speculated:true` and is **not** re-executed; only the remaining suffix runs (the `type` suffix is
+never pre-executed). `max_speculative_nodes` caps the speculative prefix. A different final rolls
+back all applied nodes in strict **LIFO** order; a shorter final rolls back the excess tail with
+`reason:"excess_prefix"`. A destructive final or any `ask`/`destructive` plan rolls back with
+`reason:"safety_guard"` and then re-plans fresh (refusal asks, zero destructive dispatch). A
+bumped `CancelEpoch`, `session.interrupt(reason)`, spoken cancel phrase, or `VoicePipeline`
+speech-start barge-in bumps the epoch and rolls back all uncommitted nodes; cancelled voice
+receipts carry the rollback summary.
+
+**Undo semantics.** `rollback_all` pops the applied list LIFO and executes each node's
+`inverse_action` through the engine, ingesting the post-undo snapshot with
+`source:"speculate"`, `cause:"speculate_undo:<node_id>"`. If an external event touched the node's
+key since `spec_rev`, the inverse is **not** dispatched and `UndoReceipt.status` is
+`skipped_external_change` (no clobber); an unrelated-key external edit does not block the undo.
+Cold `open_app` rollback focuses the prior app and leaves the launched app open
+(`exact_restore:false`); no app is ever quit. `exact_restore` is true only when a verified inverse
+leaves `undo_after_hash == before_hash` for the whole state.
+
+**Honest TTFE.** All anchors share `time.perf_counter()`. For an adopted pre-executed prefix,
+`TurnReceipt.end_of_speech_to_first_effect_ms = max(0.0, (first_effect_t0 - end_of_speech_t0) ×
+1000)` (never negative), `SpeculationSummary.first_effect_lead_ms = max(0.0, (commit_t0 -
+first_effect_t0) × 1000)` reports the true lead before commit, and
+`commit_to_first_effect_ms = 0.0` (the effect was already live at commit). Without an adopted
+speculative effect, TTFE is `max(0.0, (response.end | dispatch.end - end_of_speech_t0) × 1000)`
+and `commit_to_first_effect_ms = max(0.0, (first_effect_abs_t - commit_t0) × 1000)`. The
+`tb-speculation-v0.1` runner reports per-policy `ttfe_p50/p90/mean`, `commit_to_first_effect_p50`,
+`ttfe_gain_ms` and `ttfe_speedup`; see `bench/speculation/README.md` for the observed run of record
+(pre_exec 16/16, TTFE gain +34.125 ms / 1.1702×, 0 destructive speculative ops).

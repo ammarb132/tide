@@ -91,6 +91,20 @@ def __getattr__(name: str):
         from . import voice
 
         return getattr(voice, name)
+    if name in (
+        "SpeculationPolicy",
+        "Speculator",
+        "UndoReceipt",
+        "SPECULATION_MODES",
+        "SPECULATIVE_PRE_EXEC_OPS",
+        "NEVER_SPECULATE_OPS",
+        "classify_node_speculation",
+        "compute_inverse_action",
+        "MultiAppTransport",
+    ):
+        from . import speculate
+
+        return getattr(speculate, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
@@ -156,5 +170,14 @@ __all__ = [
     "VoicePipeline",
     "is_cancel_utterance",
     "pcm16_rms",
+    "SpeculationPolicy",
+    "Speculator",
+    "UndoReceipt",
+    "SPECULATION_MODES",
+    "SPECULATIVE_PRE_EXEC_OPS",
+    "NEVER_SPECULATE_OPS",
+    "classify_node_speculation",
+    "compute_inverse_action",
+    "MultiAppTransport",
     "__version__",
 ]

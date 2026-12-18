@@ -1095,15 +1095,18 @@ class VoicePipeline:
         ):
             self.session.interrupt()
             telemetry.cancelled_by_voice = True
-            self._emit(
-                {
-                    "type": "voice_cancel_partial",
-                    "utterance_id": uid,
-                    "text": chunk.text,
-                    "conf": float(chunk.conf),
-                    "epoch": self.session.cancel_epoch.epoch,
-                }
-            )
+            cancel_event = {
+                "type": "voice_cancel_partial",
+                "utterance_id": uid,
+                "text": chunk.text,
+                "conf": float(chunk.conf),
+                "epoch": self.session.cancel_epoch.epoch,
+                "dispatch": 0,
+            }
+            last = getattr(self.session, "_last_cancel_speculation", None)
+            if last is not None:
+                cancel_event["speculation"] = last
+            self._emit(cancel_event)
             return
 
         res = self.session.handle_chunk(chunk)
@@ -1116,21 +1119,23 @@ class VoicePipeline:
         telemetry.stable_partials = max(telemetry.stable_partials, stable)
         plan = res.get("hypothesis_plan")
         nodes = plan.get("nodes") if isinstance(plan, dict) else None
-        self._emit(
-            {
-                "type": "partial",
-                "utterance_id": uid,
-                "text": chunk.text,
-                "conf": round(conf, 4),
-                "stable_partials": stable,
-                "actionable": actionable,
-                "source": res.get("source"),
-                "infer_ms": res.get("infer_ms"),
-                "hypothesis_nodes": len(nodes) if isinstance(nodes, list) else 0,
-                "rev": self.session.ledger.rev,
-                "dispatch": 0,
-            }
-        )
+        spec = res.get("speculation")
+        event = {
+            "type": "partial",
+            "utterance_id": uid,
+            "text": chunk.text,
+            "conf": round(conf, 4),
+            "stable_partials": stable,
+            "actionable": actionable,
+            "source": res.get("source"),
+            "infer_ms": res.get("infer_ms"),
+            "hypothesis_nodes": len(nodes) if isinstance(nodes, list) else 0,
+            "rev": self.session.ledger.rev,
+            "dispatch": int(spec.get("dispatched_now", 0)) if isinstance(spec, dict) else 0,
+        }
+        if isinstance(spec, dict):
+            event["speculation"] = spec
+        self._emit(event)
 
     # -- commit --------------------------------------------------------------
     def _cancel_receipt(self, uid: str, final: TranscriptChunk, telemetry: EndpointTelemetry, ev: dict, partials_seen: int) -> TurnReceipt:
@@ -1163,6 +1168,11 @@ class VoicePipeline:
             partials_seen=int(partials_seen),
             voice=telemetry.to_dict(),
         )
+        if getattr(session, "speculator", None) is not None:
+            spec = getattr(session, "_last_cancel_speculation", None)
+            if spec is None:
+                spec = session.speculator._summary("cancelled").to_dict()
+            receipt.speculation = spec
         try:
             session.receipts.append(receipt)
         except Exception:
@@ -1293,6 +1303,14 @@ class VoicePipeline:
                         barge = bool(self.session.buffer.on_speech_start(self.session.cancel_epoch))
                     except Exception:
                         barge = False
+                    spec_active = bool(
+                        getattr(self.session, "speculator", None) is not None
+                        and self.session.speculator.has_active()
+                    )
+                    if spec_active:
+                        # New speech rolls back uncommitted speculation before
+                        # this utterance can add more speculative work.
+                        self.session.interrupt(reason="barge_in")
                     self._utterance_seq += 1
                     uid = f"voice-{self._utterance_seq:04d}"
                     telemetry = EndpointTelemetry(source_kind=self.source_kind, speech_start_t0=ev.get("t0"))
@@ -1508,6 +1526,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-turns", type=int, default=3, help="--mic: stop after this many turns")
     p.add_argument("--fake-text", action="append", default=[], help="fake backend: one final text per WAV")
     p.add_argument("--script", default=None, help="fake backend: JSON script file")
+    p.add_argument(
+        "--speculate",
+        choices=["off", "prep", "pre_exec"],
+        default="off",
+        help="streaming-partial speculation mode (dry-run stays zero-dispatch; pre_exec downgrades to prep)",
+    )
     return p
 
 
@@ -1547,6 +1571,7 @@ def _session_for(args) -> LiveSession:
         allow_destructive=False,
         source=args.source,
         observe=False,
+        speculate=getattr(args, "speculate", "off"),
     )
     if args.mac:
         return _mac_session(ns)
@@ -1571,7 +1596,7 @@ def _receipt_summary(r: TurnReceipt) -> dict:
                 "refusal_reason": n.refusal_reason,
             }
         )
-    return {
+    out = {
         "turn_id": r.turn_id,
         "utterance": r.utterance,
         "mode": r.mode,
@@ -1587,6 +1612,9 @@ def _receipt_summary(r: TurnReceipt) -> dict:
         "nodes": nodes,
         "refusals": list(r.refusals),
     }
+    if r.speculation is not None:
+        out["speculation"] = r.speculation
+    return out
 
 
 def _write_events(path: str | Path, events: list[dict]) -> int:

@@ -306,7 +306,23 @@ def _parse_l0_clause(clause: str, state: dict, ids: _NodeIds, ctx: dict) -> list
         text = _type_payload(m.group('text'))
         if not text:
             return None
-        return [_node(ids.make('type'), {'op': 'type', 'text': text}, risk='reversible', key=_app_key(state.get('app')))]
+        action = {'op': 'type', 'text': text}
+        last_app = ctx.get('last_app')
+        if last_app:
+            prefix = str(last_app).strip().lower() + '.'
+            for el in state.get('elements') or []:
+                if not isinstance(el, dict):
+                    continue
+                eid = str(el.get('id') or '')
+                if (
+                    eid.lower().startswith(prefix)
+                    and el.get('role') == 'textbox'
+                    and el.get('enabled') is not False
+                    and not el.get('secure')
+                ):
+                    action['element_id'] = eid
+                    break
+        return [_node(ids.make('type'), action, risk='reversible', key=_app_key(state.get('app')))]
     m = _PRESS_RE.match(c)
     if m:
         key = m.group('key').lower()
@@ -402,9 +418,13 @@ class NodeReceipt:
     rev: int | None = None
     elapsed_ms: float = 0.0
     undoable: bool = False
+    speculated: bool = False
 
     def to_dict(self) -> dict:
-        return {'id': self.id, 'op': self.op, 'risk': self.risk, 'key': self.key, 'status': self.status, 'ok': bool(self.ok), 'verified': bool(self.verified), 'effect': self.effect, 'error': self.error, 'refusal_reason': self.refusal_reason, 'drift_calls': list(self.drift_calls), 'before_hash': self.before_hash, 'after_hash': self.after_hash, 'rev': self.rev, 'elapsed_ms': round(float(self.elapsed_ms), 3), 'undoable': bool(self.undoable)}
+        out = {'id': self.id, 'op': self.op, 'risk': self.risk, 'key': self.key, 'status': self.status, 'ok': bool(self.ok), 'verified': bool(self.verified), 'effect': self.effect, 'error': self.error, 'refusal_reason': self.refusal_reason, 'drift_calls': list(self.drift_calls), 'before_hash': self.before_hash, 'after_hash': self.after_hash, 'rev': self.rev, 'elapsed_ms': round(float(self.elapsed_ms), 3), 'undoable': bool(self.undoable)}
+        if self.speculated:
+            out['speculated'] = True
+        return out
 
 @dataclass
 class TurnReceipt:
@@ -426,11 +446,14 @@ class TurnReceipt:
     end_of_speech_to_first_effect_ms: float | None = None
     partials_seen: int = 0
     voice: dict | None = None
+    speculation: dict | None = None
 
     def to_dict(self) -> dict:
         out = {'schema': self.schema, 'turn_id': self.turn_id, 'utterance': self.utterance, 'mode': self.mode, 'epoch': self.epoch, 'cancelled': bool(self.cancelled), 'ok': bool(self.ok), 'rev_before': self.rev_before, 'rev_after': self.rev_after, 'planner_source': self.planner_source, 'plan': self.plan, 'nodes': [n.to_dict() if hasattr(n, 'to_dict') else n for n in self.nodes], 'refusals': list(self.refusals), 'undo_stack': list(self.undo_stack), 'clock': self.clock, 'end_of_speech_to_first_effect_ms': self.end_of_speech_to_first_effect_ms, 'partials_seen': int(self.partials_seen)}
         if self.voice is not None:
             out['voice'] = self.voice
+        if self.speculation is not None:
+            out['speculation'] = self.speculation
         return out
 
 class DriftLedgerExecutor:
@@ -449,6 +472,8 @@ class DriftLedgerExecutor:
         self.plan_rev: int | None = None
         self.node_receipts: list[NodeReceipt] = []
         self._own_revs: set[int] = set()
+        self._pre_mapped: dict[str, object] = {}
+        self._pre_mapped_state_hash: str | None = None
         self._noop: dict[tuple, str] = {}
         self._lock = threading.Lock()
 
@@ -473,14 +498,26 @@ class DriftLedgerExecutor:
             return True
         return rev == self.plan_rev or rev in self._own_revs
 
-    def reset_turn(self, *, clock: Clock | None, cancel_token, plan_rev: int | None, live: bool) -> None:
+    def reset_turn(
+        self,
+        *,
+        clock: Clock | None,
+        cancel_token,
+        plan_rev: int | None,
+        live: bool,
+        pre_mapped: dict | None = None,
+        seed_own_revs: set[int] | None = None,
+        mapped_state_hash: str | None = None,
+    ) -> None:
         with self._lock:
             self.clock = clock
             self.cancel_token = cancel_token
             self.plan_rev = plan_rev
             self.live = bool(live)
             self.node_receipts = []
-            self._own_revs = set()
+            self._own_revs = set(seed_own_revs or ())
+            self._pre_mapped = dict(pre_mapped or {})
+            self._pre_mapped_state_hash = mapped_state_hash
 
     def __call__(self, node) -> Outcome:
         node = self._as_node(node)
@@ -505,7 +542,15 @@ class DriftLedgerExecutor:
         mapped_error = None
         if op not in ('wait', 'done', 'ask'):
             try:
-                mapped = map_action(action, before_state)
+                cached = self._pre_mapped.get(node.id)
+                if (
+                    cached is not None
+                    and self._pre_mapped_state_hash is not None
+                    and state_digest(before_state) == self._pre_mapped_state_hash
+                ):
+                    mapped = cached
+                else:
+                    mapped = map_action(action, before_state)
             except Exception as e:
                 mapped_error = f'map_action failed: {type(e).__name__}: {e}'
             else:
@@ -619,7 +664,7 @@ class DriftLedgerExecutor:
 
 class LiveSession:
 
-    def __init__(self, *, ledger: Ledger | None=None, engine: DriftEngine | None=None, observer=None, planner=None, live: bool | None=None, allow_destructive: bool=False, check_rev: bool=True, loop_guard: bool=True, max_parallel: int=1, settle_ms: float=250.0, state_fn=None, source=None, transport=None, start_observer: bool=False):
+    def __init__(self, *, ledger: Ledger | None=None, engine: DriftEngine | None=None, observer=None, planner=None, live: bool | None=None, allow_destructive: bool=False, check_rev: bool=True, loop_guard: bool=True, max_parallel: int=1, settle_ms: float=250.0, state_fn=None, source=None, transport=None, start_observer: bool=False, speculate: str | 'SpeculationPolicy' = 'off'):
         self.ledger = ledger if ledger is not None else Ledger()
         self.observer = observer
         if self.observer is not None and getattr(self.observer, 'ledger', None) is None:
@@ -646,6 +691,14 @@ class LiveSession:
         self.cancel_epoch = CancelEpoch()
         self.buffer = StreamIntentBuffer()
         self.undo_stack: list[str] = []
+        from .speculate import SpeculationPolicy, Speculator
+        policy = speculate if isinstance(speculate, SpeculationPolicy) else SpeculationPolicy(mode=str(speculate))
+        self.speculation_policy = policy
+        self.speculator = Speculator(policy) if policy.mode != 'off' else None
+        if self.speculator is not None and policy.mode == 'pre_exec' and not self.live:
+            self.speculator.dry_run_downgraded = True
+        self.undo_receipts: list = []
+        self._last_cancel_speculation: dict | None = None
         self.receipts: list[TurnReceipt] = []
         self._turn_no = 0
         self.last_error: str | None = None
@@ -739,7 +792,11 @@ class LiveSession:
             cancelled = True
         return (results, cancelled)
 
-    def handle_request(self, utterance: str, *, end_of_speech_t0: float | None=None, plan_override: dict | None=None, partials_seen: int=0, planner_source: str | None=None, voice_meta: dict | None=None) -> TurnReceipt:
+    def _spec_plan_fn(self, text: str, state: dict):
+        return plan_request(text, state, rev=self.ledger.rev, planner=self.planner)
+
+    def handle_request(self, utterance: str, *, end_of_speech_t0: float | None=None, plan_override: dict | None=None, partials_seen: int=0, planner_source: str | None=None, voice_meta: dict | None=None, _speculation_bundle: dict | None=None) -> TurnReceipt:
+        commit_t0 = time.perf_counter()
         self._turn_no += 1
         turn_id = f'turn-{self._turn_no:04d}'
         clock = Clock(label=turn_id)
@@ -748,8 +805,32 @@ class LiveSession:
         rev_before = self.ledger.rev
         state = self.ledger.snapshot()
         epoch_at_start = self.cancel_epoch.epoch
+        bundle = _speculation_bundle
+        if bundle is None and self.speculator is not None and plan_override is None:
+            bundle = self.speculator.reconcile_commit(
+                utterance,
+                plan_fn=self._spec_plan_fn,
+                ledger=self.ledger,
+                executor=self.executor,
+                cancel_epoch=self.cancel_epoch,
+                live=self.live,
+            )
+            self.undo_receipts.extend(bundle.get('undo_receipts') or [])
+        summary = bundle.get('summary') if bundle is not None else None
+        if self.speculator is not None and summary is None:
+            if self.speculator.policy.mode == 'pre_exec' and not self.live:
+                self.speculator.dry_run_downgraded = True
+            summary = self.speculator._summary('none')
         clock.mark('planning.start')
-        if plan_override is not None:
+        if bundle is not None:
+            plan = copy.deepcopy(bundle['plan'])
+            errs = validate_plan_dict(plan)
+            if errs:
+                raise ValueError('invalid speculative plan: ' + '; '.join(errs))
+            source = bundle.get('source') or planner_source or 'speculation'
+            if planner_source:
+                source = planner_source
+        elif plan_override is not None:
             errs = validate_plan_dict(plan_override)
             if errs:
                 raise ValueError('invalid plan_override: ' + '; '.join(errs))
@@ -764,19 +845,54 @@ class LiveSession:
         plan_rev = plan.get('rev', rev_before)
         if not isinstance(plan_rev, int) or isinstance(plan_rev, bool):
             plan_rev = rev_before
+        adopted_by_id: dict[str, NodeReceipt] = {}
+        own_revs: set[int] = set()
+        mapped_cache = None
+        mapped_state_hash = None
+        first_effect_t0 = None
+        if bundle is not None:
+            adopted_by_id = {r.id: r for r in (bundle.get('adopted_receipts') or [])}
+            own_revs = set(bundle.get('own_revs') or ())
+            mapped_cache = bundle.get('mapped_cache')
+            mapped_state_hash = bundle.get('mapped_state_hash')
+            first_effect_t0 = bundle.get('first_effect_t0')
         token = self.cancel_epoch.token()
         ex = self.executor
-        ex.reset_turn(clock=clock, cancel_token=token, plan_rev=plan_rev, live=self.live)
+        ex.reset_turn(
+            clock=clock,
+            cancel_token=token,
+            plan_rev=plan_rev,
+            live=self.live,
+            pre_mapped=mapped_cache,
+            seed_own_revs=own_revs,
+            mapped_state_hash=mapped_state_hash,
+        )
+
+        def run_node(node):
+            adopted = adopted_by_id.get(node.id)
+            if adopted is not None:
+                out = Outcome(
+                    ok=True,
+                    verified=True,
+                    effect=adopted.effect,
+                    state_hash=adopted.after_hash,
+                )
+                out.rev = adopted.rev
+                out.verified_expect = None
+                return out
+            return ex(node)
+
+        node_executor = run_node if adopted_by_id else ex
         if self.live:
-            report = run_plan(nodes, ex, max_parallel=self.max_parallel, is_cancelled=token, pass_node=True)
+            report = run_plan(nodes, node_executor, max_parallel=self.max_parallel, is_cancelled=token, pass_node=True)
             results = report.results
             cancelled = bool(report.cancelled)
         else:
-            results, cancelled = self._run_dry(nodes, ex, token)
+            results, cancelled = self._run_dry(nodes, node_executor, token)
         by_id = {r.id: r for r in ex.node_receipts}
         node_receipts: list[NodeReceipt] = []
         for n in nodes:
-            r = by_id.get(n.id)
+            r = by_id.get(n.id) or adopted_by_id.get(n.id)
             if r is None:
                 nr = results.get(n.id)
                 st = nr.status if nr is not None else 'skipped'
@@ -796,14 +912,31 @@ class LiveSession:
             if r.undoable and r.status == 'ok':
                 self.undo_stack.append(r.id)
         eot_ms: float | None = None
-        if end_of_speech_t0 is not None:
+        commit_to_first: float | None = None
+        first_effect_lead: float | None = None
+        if first_effect_t0 is not None:
+            # The first effect was already live before commit.  Report the
+            # truthful lead separately and keep the end-of-speech metric >= 0.
+            if end_of_speech_t0 is not None:
+                eot_ms = round(max(0.0, (first_effect_t0 - end_of_speech_t0) * 1000.0), 3)
+            commit_to_first = 0.0
+            first_effect_lead = round(max(0.0, (commit_t0 - first_effect_t0) * 1000.0), 3)
+        else:
             target_name = 'response.end' if self.live else 'dispatch.end'
             ev = next((e for e in clock.events if e['name'] == target_name), None)
             if ev is not None:
                 abs_t = clock.t0 + ev['t_ms'] / 1000.0
-                eot_ms = round((abs_t - end_of_speech_t0) * 1000.0, 3)
-        receipt = TurnReceipt(turn_id=turn_id, utterance=utterance, mode='live' if self.live else 'dry-run', epoch=epoch_at_start, cancelled=bool(cancelled), ok=bool(ok), rev_before=rev_before, rev_after=self.ledger.rev, planner_source=source, plan=plan, nodes=node_receipts, refusals=refusals, undo_stack=list(self.undo_stack), clock=clock.to_record(), end_of_speech_to_first_effect_ms=eot_ms, partials_seen=int(partials_seen), voice=voice_meta)
+                if end_of_speech_t0 is not None:
+                    eot_ms = round(max(0.0, (abs_t - end_of_speech_t0) * 1000.0), 3)
+                commit_to_first = round(max(0.0, (abs_t - commit_t0) * 1000.0), 3)
+        speculation_dict = None
+        if summary is not None:
+            summary.first_effect_lead_ms = first_effect_lead
+            summary.commit_to_first_effect_ms = commit_to_first
+            speculation_dict = summary.to_dict()
+        receipt = TurnReceipt(turn_id=turn_id, utterance=utterance, mode='live' if self.live else 'dry-run', epoch=epoch_at_start, cancelled=bool(cancelled), ok=bool(ok), rev_before=rev_before, rev_after=self.ledger.rev, planner_source=source, plan=plan, nodes=node_receipts, refusals=refusals, undo_stack=list(self.undo_stack), clock=clock.to_record(), end_of_speech_to_first_effect_ms=eot_ms, partials_seen=int(partials_seen), voice=voice_meta, speculation=speculation_dict)
         self.receipts.append(receipt)
+        self._last_cancel_speculation = None
         return receipt
 
     def handle_chunk(self, chunk: TranscriptChunk, *, voice_meta: dict | None=None):
@@ -811,12 +944,63 @@ class LiveSession:
             self.seed_state()
         state = self.ledger.snapshot()
         if not chunk.final:
-            return self.buffer.feed(chunk, state, plan_fn=self._plan_hypothesis)
+            if self.speculator is not None:
+                uid_now = chunk.utterance_id or ''
+                if self.speculator.utterance_id is not None and self.speculator.utterance_id != uid_now and self.speculator.has_active():
+                    self.cancel_epoch.bump()
+                    csum, creceipts, had_active = self.speculator.cancel_turn(
+                        'barge_in',
+                        ledger=self.ledger,
+                        executor=self.executor,
+                        live=self.live,
+                    )
+                    self.undo_receipts.extend(creceipts)
+                    if had_active or creceipts:
+                        self._last_cancel_speculation = csum.to_dict()
+                state = self.speculator.planning_state(uid_now, state)
+            res = self.buffer.feed(chunk, state, plan_fn=self._plan_hypothesis)
+            if self.speculator is not None:
+                out = self.speculator.on_partial(
+                    chunk,
+                    res,
+                    state,
+                    ledger=self.ledger,
+                    executor=self.executor,
+                    cancel_epoch=self.cancel_epoch,
+                    live=self.live,
+                )
+                res['dispatched_now'] = int(out.get('dispatched_now', 0))
+                if out.get('speculation') is not None:
+                    res['speculation'] = out['speculation']
+                if out.get('applied') is not None:
+                    res['applied'] = out['applied']
+            return res
         res = self.buffer.feed(chunk, state, plan_fn=self._plan_hypothesis, cancel_epoch=self.cancel_epoch, end_of_speech_t0=chunk.speech_end_t0)
         uid = res.get('utterance_id') or '__utterance__'
         self.buffer.mark_in_flight(uid)
         try:
-            return self.handle_request(res['text'], end_of_speech_t0=res['end_of_speech_t0'], partials_seen=int(res.get('partials_seen', 0)), voice_meta=voice_meta)
+            bundle = None
+            if self.speculator is not None:
+                if res.get('barge_in') and self.speculator.has_active():
+                    csum, creceipts, had_active = self.speculator.cancel_turn(
+                        'barge_in',
+                        ledger=self.ledger,
+                        executor=self.executor,
+                        live=self.live,
+                    )
+                    self.undo_receipts.extend(creceipts)
+                    if had_active or creceipts:
+                        self._last_cancel_speculation = csum.to_dict()
+                bundle = self.speculator.reconcile_commit(
+                    res['text'],
+                    plan_fn=self._spec_plan_fn,
+                    ledger=self.ledger,
+                    executor=self.executor,
+                    cancel_epoch=self.cancel_epoch,
+                    live=self.live,
+                )
+                self.undo_receipts.extend(bundle.get('undo_receipts') or [])
+            return self.handle_request(res['text'], end_of_speech_t0=res['end_of_speech_t0'], partials_seen=int(res.get('partials_seen', 0)), voice_meta=voice_meta, _speculation_bundle=bundle)
         finally:
             self.buffer.mark_complete(uid)
 
@@ -828,9 +1012,20 @@ class LiveSession:
                 out.append(res)
         return out
 
-    def interrupt(self) -> int:
+    def interrupt(self, reason: str = 'cancelled') -> int:
         self.buffer.interrupt()
-        return self.cancel_epoch.bump()
+        epoch = self.cancel_epoch.bump()
+        if self.speculator is not None:
+            csum, creceipts, had_active = self.speculator.cancel_turn(
+                reason,
+                ledger=self.ledger,
+                executor=self.executor,
+                live=self.live,
+            )
+            self.undo_receipts.extend(creceipts)
+            if had_active or creceipts:
+                self._last_cancel_speculation = csum.to_dict()
+        return epoch
 
     def undo_last(self) -> TurnReceipt | None:
         if not self.undo_stack:
@@ -863,7 +1058,7 @@ class LiveSession:
         return n
 
     def status(self) -> dict:
-        return {'mode': 'live' if self.live else 'dry-run', 'rev': self.ledger.rev, 'turns': len(self.receipts), 'undo_stack': list(self.undo_stack), 'epoch': self.cancel_epoch.epoch, 'allow_destructive': self.allow_destructive, 'observer': self._observer_started}
+        return {'mode': 'live' if self.live else 'dry-run', 'rev': self.ledger.rev, 'turns': len(self.receipts), 'undo_stack': list(self.undo_stack), 'epoch': self.cancel_epoch.epoch, 'allow_destructive': self.allow_destructive, 'observer': self._observer_started, 'speculate': self.speculator.policy.mode if self.speculator is not None else 'off', 'undo_receipts': len(self.undo_receipts)}
 
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog='python -m tide.live', description='Tide live loop (dry-run by default; --live is explicit).')
@@ -880,6 +1075,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument('--source', default=None, help='path to the Drift checkout')
     p.add_argument('--trace', default=None, help='write clock + receipt JSONL here')
     p.add_argument('--events', default=None, help='write ledger events JSONL here')
+    p.add_argument('--speculate', choices=['off', 'prep', 'pre_exec'], default='off', help='streaming-partial speculation mode (dry-run stays zero-dispatch; pre_exec downgrades to prep)')
     return p
 
 def _sim_session(args) -> LiveSession:
@@ -889,7 +1085,7 @@ def _sim_session(args) -> LiveSession:
     ledger = Ledger()
     ledger.ingest_snapshot(snap, source='sim', what='baseline', cause='external')
     engine = DriftEngine(live=False, state_fn=ledger.snapshot)
-    return LiveSession(ledger=ledger, engine=engine, live=False, allow_destructive=args.allow_destructive, settle_ms=250.0)
+    return LiveSession(ledger=ledger, engine=engine, live=False, allow_destructive=args.allow_destructive, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'))
 
 def _mac_session(args) -> LiveSession:
     from .mac import app_snapshot
@@ -901,14 +1097,17 @@ def _mac_session(args) -> LiveSession:
         ledger.ingest_snapshot(app_snapshot(), source='poll', what='baseline', cause='external')
     state_fn = observer._take_snapshot
     engine = DriftEngine(live=bool(args.live), source=args.source, state_fn=state_fn, settle_ms=250.0)
-    session = LiveSession(ledger=ledger, engine=engine, observer=observer, live=bool(args.live), allow_destructive=args.allow_destructive, state_fn=state_fn, settle_ms=250.0)
+    session = LiveSession(ledger=ledger, engine=engine, observer=observer, live=bool(args.live), allow_destructive=args.allow_destructive, state_fn=state_fn, settle_ms=250.0, speculate=getattr(args, 'speculate', 'off'))
     if args.observe:
         session.start_observer()
     return session
 
 def _turn_summary(r: TurnReceipt) -> dict:
     phases = (r.clock or {}).get('summary', {}).get('phases_ms', {})
-    return {'turn_id': r.turn_id, 'utterance': r.utterance, 'mode': r.mode, 'ok': r.ok, 'cancelled': r.cancelled, 'planner_source': r.planner_source, 'rev_before': r.rev_before, 'rev_after': r.rev_after, 'partials_seen': r.partials_seen, 'end_of_speech_to_first_effect_ms': r.end_of_speech_to_first_effect_ms, 'six_clock_ms': phases, 'total_ms': (r.clock or {}).get('summary', {}).get('total_ms'), 'refusals': r.refusals, 'nodes': [{'id': n.id, 'op': n.op, 'status': n.status, 'ok': n.ok, 'verified': n.verified, 'risk': n.risk, 'drift_calls': n.drift_calls, 'undoable': n.undoable} for n in r.nodes]}
+    out = {'turn_id': r.turn_id, 'utterance': r.utterance, 'mode': r.mode, 'ok': r.ok, 'cancelled': r.cancelled, 'planner_source': r.planner_source, 'rev_before': r.rev_before, 'rev_after': r.rev_after, 'partials_seen': r.partials_seen, 'end_of_speech_to_first_effect_ms': r.end_of_speech_to_first_effect_ms, 'six_clock_ms': phases, 'total_ms': (r.clock or {}).get('summary', {}).get('total_ms'), 'refusals': r.refusals, 'nodes': [{'id': n.id, 'op': n.op, 'status': n.status, 'ok': n.ok, 'verified': n.verified, 'risk': n.risk, 'drift_calls': n.drift_calls, 'undoable': n.undoable, **({'speculated': True} if n.speculated else {})} for n in r.nodes]}
+    if r.speculation is not None:
+        out['speculation'] = r.speculation
+    return out
 
 def _emit_summary(session: LiveSession, receipts: list[TurnReceipt], *, trace_lines: int | None=None, events_lines: int | None=None) -> dict:
     first_rev = receipts[0].rev_before if receipts else session.ledger.rev

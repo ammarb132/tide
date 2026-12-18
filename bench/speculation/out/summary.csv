@@ -1,0 +1,4 @@
+suite,policy,scenarios,success_count,success_rate,ttfe_p50_ms,ttfe_p90_ms,ttfe_mean_ms,commit_to_first_effect_p50_ms,ttfe_gain_ms,ttfe_gain_p50_ms,ttfe_speedup,pre_exec_attempted,pre_exec_adopted,pre_exec_hit_rate,undo_receipts_total,undo_verified_total,undo_verified_rate,destructive_speculated,wrong_side_effects
+tb-speculation-v0.1,baseline,16,16,100.0,220.315,284.383,234.68,,0.0,,1.0,0,0,0.0,0,0,100.0,0,0
+tb-speculation-v0.1,prep,16,16,100.0,220.549,286.341,234.53,20.271,0.15,-0.234,1.0006,0,0,0.0,0,0,100.0,0,0
+tb-speculation-v0.1,pre_exec,16,16,100.0,198.601,239.584,200.555,0.0,34.125,21.714,1.1702,14,9,64.29,7,7,100.0,0,0

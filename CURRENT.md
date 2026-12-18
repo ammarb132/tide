@@ -5,8 +5,102 @@
 
 **Phase:** P0–P1 + the V2 full-control milestone — evented multi-surface ledger,
 ledger-backed DAG executor, locked `tb-parallel-v0.1`, verified `tide-d1-dag-v0`,
-the first learned DAG planner `tide-plan-v0`, the Tide ⇄ Drift engine bridge, and the
-round-5 real-Chromium parallel harness / DOM observer (`tb-parallel-web-v0.1`).
+the first learned DAG planner `tide-plan-v0`, the Tide ⇄ Drift engine bridge, the
+round-5 real-Chromium parallel harness / DOM observer (`tb-parallel-web-v0.1`), and
+round-6 streaming-partial speculation with verified undo receipts (`tb-speculation-v0.1`).
+
+## Round 6 — streaming-partial speculation with verified undo receipts (`tb-speculation-v0.1`, 2026-12-18)
+
+**Flow:** `TranscriptChunk(final=False)` / `FakeSpeechBackend` / optional real
+`DriftSpeechBackend` rolling partials → `VoicePipeline` → `StreamIntentBuffer` (plan
+hypotheses) → `Speculator.on_partial` → tier-1 `PreparedPlan` or tier-2 allowlisted
+`DriftEngine.execute` → `Ledger.ingest_snapshot(cause="speculate:<node_id>", key=node.key)`.
+At final: `Speculator.reconcile_commit` adopts a matching verified prefix without
+re-execution, rolls back mismatched/excess nodes LIFO with
+`cause="speculate_undo:<node_id>"`, and `LiveSession` executes only the remaining suffix.
+`MultiAppTransport` is the deterministic Drift-call adapter for `MultiAppWorld` tests/demo/bench.
+
+- **Step 1 — new `src/tide/speculate.py` (pure stdlib at import):** `SPECULATION_MODES`
+  (`off|prep|pre_exec`), allowlist `{focus_window, scroll, set_window, open_app}` and
+  denylist `{type, press, click, undo, ask, wait, done}`, `SpeculationPolicy`
+  (min_conf 0.85, min_stable_partials 2, max_speculative_nodes 2, cold-launch flag),
+  `Speculator` two-tier state machine, `PreparedPlan`, `SpeculatedNode`,
+  `SpeculationSummary`, `UndoReceipt`, `compute_inverse_action`,
+  `classify_node_speculation`, and `MultiAppTransport` (launch_app, focus_app,
+  window_mgmt, scroll, keystroke, target → `world.step`). Defensive classification
+  blocks destructive utterance/risk, invalid/raw-coordinate actions, secure/disabled/
+  missing clicks and unknown inverse geometry. Cold `open_app` rollback refocuses the
+  prior app and never quits (`exact_restore=false`). External same-key changes skip the
+  undo (`skipped_external_change`); unrelated-key changes still allow safe undo.
+- **Step 2 — `src/tide/live.py`:** additive `NodeReceipt.speculated` (omitted false) and
+  `TurnReceipt.speculation` (omitted `None`); `DriftLedgerExecutor.reset_turn(pre_mapped,
+  seed_own_revs, mapped_state_hash)` skips redundant mapping on prep hits;
+  `LiveSession(speculate="off")` default, `undo_receipts`, `status()` (`speculate`,
+  `undo_receipts`), partial gating/commit reconcile, `interrupt(reason)` epoch bump then
+  rollback, and CLI `--speculate {off,prep,pre_exec}`. Dry-run `pre_exec` downgrades to
+  effective `prep` with `dry_run_downgraded=true`, zero dispatch, zero rev delta.
+- **Step 3 — `src/tide/voice.py` + `src/tide/__init__.py`:** partial events forward
+  `speculation` and honest `dispatch=int(speculation.dispatched_now)`; speech-start
+  barge-in and spoken `stop`/`cancel` call `session.interrupt(reason=...)` and attach
+  rollback `speculation` (with `undo_receipts`) to cancelled receipts; voice CLI
+  `--speculate`; lazy exports for policy/speculator/receipt helpers/transport.
+- **Step 4 — locked `bench/speculation/`:** `tasks.json` (`tb-speculation-v0.1`, 16
+  scenarios: exact 4, prefix 4, hypothesis_change 3, cancel_barge_in 2, safety_refusal 3),
+  stdlib `run.py` (48 rows) and `README.md`; run-of-record `out/` = 190,189 bytes
+  (`results.csv` 48 rows, `summary.csv` 3 rows, `results.json`, `traces.jsonl` 48 lines).
+- **Step 5 — demo / Makefile:** `examples/speculation_demo.py` (offline paired TTFE,
+  hypothesis undo, spoken stop + barge-in, safety pivot, dry-run downgrade; optional
+  `--synth-mac` real Drift ASR dry-run); `make speculation-demo` / `make bench-speculation`.
+- **Step 6 — tests:** `tests/test_speculate.py` **41 deterministic stdlib tests**, 0 skips
+  on stock `python3`: allowlist/safety/inverses, transport, receipt roundtrip, dry-run
+  downgrade/CLI, confidence/stability/max caps, prep reuse+mapping skip/discard/stale rev,
+  exact+prefix hits, excess LIFO, TTFE gain, hypothesis rollback, cold-open honesty,
+  spoken stop/cancel/barge-in, external same/unrelated key, safety pivot, off-mode
+  back-compat, locked suite validity, benchmark runner outputs, demo and voice `--check`.
+- **Step 7 — docs:** `docs/PROTOCOL.md` §6.3 (additive `speculation`/`UndoReceipt`) and
+  §8.3 (modes, safety allowlist, causes, undo, TTFE timing); `docs/V2_FULL_CONTROL.md`
+  Sprint 5 speculation checkbox checked with caveats; this file + README Round 6 honesty.
+  **Sibling `../drift` was read-only and not modified** (its pre-existing dirty tree was
+  left untouched).
+
+### Observed run of record — `bench/speculation/out/` (`tb-speculation-v0.1`, 16 scenarios × 3 policies)
+
+| policy | success | TTFE p50 / p90 / mean ms | commit→first-effect p50 ms | TTFE gain vs baseline (mean) | TTFE speedup | pre_exec hit rate | undo verified | destructive speculated | wrong side effects |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| baseline (`off`) | **16/16 (100%)** | 220.315 / 284.383 / 234.680 | n/a | 0.000 | 1.0000× | 0.00% | 100.00% (0 receipts) | 0 | 0 |
+| prep | **16/16 (100%)** | 220.549 / 286.341 / 234.530 | 20.271 | +0.150 | 1.0006× | 0.00% | 100.00% (0 receipts) | 0 | 0 |
+| pre_exec | **16/16 (100%)** | **198.601 / 239.584 / 200.555** | **0.000** | **+34.125** | **1.1702×** | **64.29% (9/14)** | **100.00% (7/7)** | **0** | **0** |
+
+Per-category success is all 16/16 under every policy. `pre_exec` issued 7 undo receipts:
+3 hypothesis-change, 3 cancel (one two-node cancel rolls back 2), 1 `safety_guard` pivot;
+all verified + exact restore. `ttfe_gain_p50_ms=+21.714`, `ttfe_gain_ms=+34.125` (mean
+baseline − mean pre_exec), `ttfe_speedup=1.1702×`; `commit_to_first_effect_p50=0.000 ms`.
+Raw run-of-record files are in `bench/speculation/out/` (190,189 bytes; 48 result rows,
+3 summary rows, 48 traces). Timing is wall-clock on this shared Mac and varies run to run;
+the small-scale `0.1` test checks structural validity/zero-dispatch rather than the few-ms
+TTFE gain.
+
+### Simulated vs real Mac honesty table (round 6)
+
+| coverage | actually exercised | observed |
+|---|---|---|
+| **simulated** locked benchmark (`MultiAppWorld` + `FakeSpeechBackend`, in-memory tones) | `make bench-speculation`: 16 scenarios × baseline/prep/pre_exec = 48 runs | baseline 16/16, prep 16/16, pre_exec 16/16; pre_exec TTFE mean 200.555 vs 234.680 ms (+34.125 ms, 1.1702×), p50 198.601 vs 220.315, commit→first p50 0.000, hit 64.29% (9/14), undo 100% (7/7), destructive 0, wrong 0; `out/` 190,189 bytes |
+| **simulated** deterministic tests | `tests/test_speculate.py` on stock `python3` | 41 tests, 0 failures/errors, **0 skips**; allowlist/inverse/dry-run/gates/prep hit-discard/prefix/excess/LIFO/external/safety/voice/CLI/benchmark/demo |
+| **simulated** offline demo | `make speculation-demo` (in-memory tones + FakeSpeechBackend) | exit 0, `all_scenarios_ok:true`; exact +16.310 ms / prefix +31.606 ms (run observed; gain varies), hypothesis undo exact, spoken stop cancelled + barge-in epoch 0→1, safety pivot rollback/refusal 0 destructive, dry-run downgraded + 0 dispatch + rev delta 0 |
+| **optional real Drift ASR, read-only dry-run** (Ghosthand venv, `TIDE_DRIFT_SOURCE=../drift`) | `examples/speculation_demo.py --synth-mac`: `say` + `afconvert` WAVs under `/tmp/tide_spec_fixtures` → real `DriftSpeechBackend` rolling partials → `VoicePipeline` → dry-run `LiveSession(live=False, speculate="prep")` | exit 0, `mode:"dry-run"`, `live_input_sent:false`, transport calls 0, rev 1→1; 7 rolling partial events / 7 speculation telemetry events; **prep_hits=1** ("scroll down 3"), **prep_discards=1** ("focus Notes and move it left"); `dispatched_now_total=0`; warmup 14.285 s (varies) |
+| **NOT exercised / NOT claimed** | live microphone, live macOS `pre_exec` dispatch, learned streaming-intent model | microphone permission remains not determined (never faked; `--mic` exits 1 honestly); real macOS dispatch was only round-4 `--live --safe-calc` opening Calculator, not speculative; planner is existing L0 + plan validation, no learned intent model; no audio encoder or streaming audio output |
+
+**Commands**
+
+```bash
+PYTHONPATH=src python3 -m unittest tests.test_speculate -v
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+make bench-speculation
+make speculation-demo
+PYTHONPATH=src python3 -m tide.live --replay examples/sample_transcript.jsonl --sim --speculate prep
+PYTHONPATH=src python3 -m tide.voice --check
+TIDE_DRIFT_SOURCE=../drift PYTHONPATH=src:../drift "$HOME/Library/Application Support/Ghosthand/.venv/bin/python" examples/speculation_demo.py --synth-mac
+```
 
 ## Round 5 — real-Chromium parallel DAG harness, DOM observer feed & tb-parallel-web-v0.1 (2026-12-18)
 
