@@ -19,7 +19,7 @@
   `data/d0/` (card + tasks.jsonl + examples.jsonl + meta.json).
 - `src/tide/mac.py` — **read-only** macOS AX snapshot → `tide.state.v0`. Verified live: Calculator 28 elements; Electron DSH 4 elements (Chromium AX hole). Never sends input.
 - **First learned model `tide-gate-v0`** (numpy softmax over instruction+state tokens): val 21/22 = 95.45%; instruction-only ablation 10/22 = 45.45%; closed-loop val 14/14. Card: models/tide-gate-v0/MODEL_CARD.md.
-- Tests: **47 pass** with numpy (44 + 3 skip without) under the Ghosthand venv (with PyObjC); plain python3 runs 39 + 1 skip (`PYTHONPATH=src python3 -m unittest discover -s tests`).
+- Tests: **45** — all pass with numpy in the Ghosthand venv; plain python3: 42 pass + 3 numpy skips under the Ghosthand venv (with PyObjC); plain python3 runs 39 + 1 skip (`PYTHONPATH=src python3 -m unittest discover -s tests`).
 
 ## Open issues / next (in order)
 
