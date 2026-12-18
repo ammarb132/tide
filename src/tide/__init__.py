@@ -128,6 +128,20 @@ def __getattr__(name: str):
         from . import speak
 
         return speak.FakeSpeechBackend
+    if name in ("GateV1", "GateDecision", "GateV0Baseline"):
+        from . import gate_v1
+
+        return getattr(gate_v1, name)
+    if name in (
+        "LedgerContext",
+        "ledger_context_from_ledger",
+        "candidate_actions_v1",
+        "candidate_features_v1",
+        "extract_text_v1",
+    ):
+        from . import candidates
+
+        return getattr(candidates, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
@@ -214,5 +228,13 @@ __all__ = [
     "contains_sensitive_text",
     "compose_node_phrase",
     "compose_turn_phrases",
+    "GateV1",
+    "GateDecision",
+    "GateV0Baseline",
+    "LedgerContext",
+    "ledger_context_from_ledger",
+    "candidate_actions_v1",
+    "candidate_features_v1",
+    "extract_text_v1",
     "__version__",
 ]

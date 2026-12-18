@@ -1,4 +1,6 @@
-.PHONY: duplex-demo
+.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo
+
+PYTHON ?= python3
 
 test:
 	PYTHONPATH=src python3 -m unittest discover -s tests -v
@@ -38,3 +40,15 @@ bench-speculation:
 
 duplex-demo:
 	PYTHONPATH=src python3 examples/duplex_voice_demo.py
+
+dataset-gate:
+	PYTHONPATH=src $(PYTHON) -m tide.generate_gate data/d2_gate 0
+
+train-gate:
+	PYTHONPATH=src $(PYTHON) -m tide.gate_v1 train --data data/d2_gate/examples.jsonl --out models/tide-gate-v1 --seed 0
+
+bench-gate:
+	PYTHONPATH=src:. $(PYTHON) -m bench.gate.run --out bench/gate/out
+
+gate-demo:
+	PYTHONPATH=src $(PYTHON) examples/gate_v1_demo.py

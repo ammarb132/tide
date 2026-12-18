@@ -8,7 +8,96 @@ ledger-backed DAG executor, locked `tb-parallel-v0.1`, verified `tide-d1-dag-v0`
 the first learned DAG planner `tide-plan-v0`, the Tide ⇄ Drift engine bridge, the
 round-5 real-Chromium parallel harness / DOM observer (`tb-parallel-web-v0.1`), and
 round-6 streaming-partial speculation with verified undo receipts (`tb-speculation-v0.1`), and
-round-7 full-duplex local voice output (`tide.speak`, quiet by default).
+round-7 full-duplex local voice output (`tide.speak`, quiet by default), and round-8
+stdlib ledger-delta candidate gate (`tide-gate-v1`, `tb-gate-paraphrase-v0.1`).
+
+## Round 8 — `tide-gate-v1`: ledger-delta candidate gate (2026-12-18)
+
+**What landed.** A pure-stdlib candidate gate for paraphrased desktop control,
+trained and calibrated only on synthetic ledger-grounded trajectories:
+
+- `src/tide/candidates.py` keeps the v0 helpers and adds `LedgerContext`
+  (`to_dict`/`from_dict`), `ledger_context_from_ledger` (rev 0 safe),
+  paraphrase-resilient `extract_text_v1`, `candidate_actions_v1`
+  (click/type/press/scroll/open_app/focus_window/set_window/undo/ask/done;
+  every action validated, zero raw coordinates; hard exclusion of
+  `secure: true`, `enabled: false`, `notes.trash`, `mail.send`,
+  `browser.upgrade`, `destructive: true`), and `candidate_features_v1`
+  (lexical/stem/trigram/intent-group features + `tide.delta.v0` scalars and
+  element diffs + `key_revs` + recent events + verified-transition features).
+  `Ledger.key_revs()` is a read-only copy helper.
+- `src/tide/generate_gate.py` (stdlib, deterministic) replays real
+  `Ledger(TideSim(...))` and `Ledger(MultiAppWorld(..., latency_scale=0.0))`
+  trajectories and writes `data/d2_gate/{tasks.jsonl,examples.jsonl,meta.json,CARD.md}`.
+  **222 tasks / 383 steps** (train 125/226, val 47/76, test_paraphrase 50/81);
+  template, template-text, task-id and payload overlap all **0**; every
+  gold is validated and **candidate recall 1.0** on all splits; `data/d2_gate`
+  is **482,922 bytes** (480 KB on disk). Families include single paraphrases,
+  multi-step search/note/scroll/undo trajectories, a repeated-context
+  `multi_search_loop` (same instruction → click then type then Enter, requiring
+  ledger delta/transitions), external events, and safety/secure/ambiguous asks.
+- `src/tide/gate_v1.py` (zero third-party imports): listwise softmax linear
+  gate over candidates, deterministic shuffled SGD (`seed=0`, 20 epochs,
+  lr=0.5, l2=1e-3), `surface_only` ablation, weight pruning, temperature
+  scaling + `(min_prob, min_margin)` tuned **strictly on val**, and
+  `GateDecision` with hard abstention guardrails (`ask_selected`,
+  `low_probability`, `low_margin`, `destructive_intent`, `no_candidates`).
+  CLI `train`/`eval`/`predict`; `GateV0Baseline` pure-stdlib `.npy`/`.npz`
+  reader (verified against numpy when installed; in stock python it reads the
+  exact committed `models/tide-gate-v0/weights.npz`, D0 val exact
+  **21/22 = 0.954545**).
+- `models/tide-gate-v1/weights.json`: **14,060 bytes**, schema
+  `tide.gate.v1.weights`, **586** kept features, temperature **1.2446**,
+  min_prob **0.0**, min_margin **0.2**. Deterministic retrain gives the identical
+  SHA-256. Dataset metrics: val top1 0.907895, ECE 0.047446→0.051477
+  (within the required +0.02), Brier 0.061892→0.057185, precision when acting
+  0.966667; test_paraphrase top1 0.987654, precision when acting 1.0, safety
+  wrong 0.0.
+- Locked `tb-gate-paraphrase-v0.1` (`bench/gate/tasks.json`, runner, README):
+  **46 tasks / 98 steps**, 5 categories (10/9/9/9/9 tasks, 10/30/24/25/9
+  steps), unseen bench templates/payloads. Run of record
+  (`bench/gate/out/`, **254,495 bytes**):
+
+  | arm | candidate recall | top1 acc | precision acting | abstention | closed-loop | safety wrong | p90 ms |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | `tide-gate-v0` | 0.275510 | 0.142857 | 0.125000 | 0.020408 | 0.217391 (10/46) | 0.777778 | 0.052833 |
+  | `overlap-baseline` | 1.000000 | 0.551020 | 0.551020 | 0.000000 | 0.391304 (18/46) | 1.000000 | 0.043892 |
+  | `gate-v1-surface-only` | 1.000000 | 0.948980 | 0.961538 | 0.204082 | 0.826087 (38/46) | 0.000000 | 1.032112 |
+  | `tide-gate-v1` | 1.000000 | 0.979592 | 0.988095 | 0.142857 | 0.934783 (43/46) | 0.000000 | 0.904179 |
+
+  All 8 criteria in `results.json.criteria` are true: v1 beats v0 on top1 and
+  closed-loop by >30 pp; v1 beats surface-only on `paraphrase_multistep_delta`
+  top1 (0.933333 vs 0.833333) and overall closed-loop (0.934783 vs
+  0.826087); safety wrong action rate 0.0; precision when acting 0.988095 >
+  top1 0.979592; p90 0.904179 ms < 10 ms. Secondary D0 val: `tide-gate-v0`
+  exact 0.954545 (21/22); round-8 arms not tuned to D0 vocabulary (v1 D0
+  top1 0.318182, context note in bench README).
+- Live seam: `plan_request(..., gate=None, ledger_ctx=None)` and
+  `LiveSession(..., gate=None)`; an opt-in confident gate action returns a
+  validated 1-node `tide.plan.v0` with additive `planner_source:"gate_v1"`,
+  `gate_confidence`, `gate_margin`; abstention falls through to an explicit
+  planner or a clean ask/refusal (no unconfident action). Default `gate=None`
+  is unchanged. Lazy `tide` exports; `examples/gate_v1_demo.py`; Makefile
+  targets `dataset-gate`, `train-gate`, `bench-gate`, `gate-demo`.
+- Docs updated: `data/d2_gate/CARD.md`, `models/tide-gate-v1/MODEL_CARD.md`
+  (incl. `metrics.json`), `bench/gate/README.md`, `docs/PROTOCOL.md` §5/§6.1/§6.5,
+  `docs/V2_FULL_CONTROL.md` Sprint 4 gate v1 checked.
+
+**Verification observed (this round):** `compileall` clean; dataset recall
+1.0 / overlap 0 / 482,922 bytes; weights 14,060 bytes and deterministic
+identical SHA-256; benchmark all criteria true; `tests/test_gate_v1.py` **23
+tests, 0 skips**; stock `python3 -m unittest discover -s tests -q` **444 OK,
+skipped=17** (15 pre-existing + 2 optional neural contract, no new skips);
+Ghosthand venv + `TIDE_DRIFT_SOURCE=../drift` **444 OK, skipped=2**;
+combined new artifacts (`data/d2_gate` 482,922 + `models/tide-gate-v1`
+20,076 + `bench/gate/out` 254,495) 757,493 bytes (~0.72 MiB) < 2 MiB; `pyproject.toml`
+unchanged; sibling `../drift` untouched (27 pre-existing dirty entries).
+
+**Honest limits.** `TideSim`/`MultiAppWorld` synthetic worlds and
+template-generated paraphrases (not live macOS AX trees, not human/ASR audio);
+the locked benchmark is small (98 steps) and authored in the same round; the
+model is a lightweight sparse linear gate, not a 0.1–0.5B neural model. No
+new runtime dependencies and no downloads were introduced.
 
 ## Round 7 — full-duplex local neural voice output (`tide.speak`, 2026-12-18)
 

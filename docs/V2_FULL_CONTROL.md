@@ -319,7 +319,38 @@ d1_dag val 94.44%, zero-shot tb-parallel 20/20). See [CURRENT.md](../CURRENT.md)
 - [x] streaming transcript seam (partial hypotheses + final commit + barge-in) — replayed JSONL / typed input in round 3; **round 4 adds real audio** through `tide.voice`.
 - [x] **round 4 — voice front-end** (`tide.voice`, pure stdlib at import): `EnergyVAD` + `EndpointDetector` (fixed 200 ms tail; adaptive 100 ms only with ≥2 stable partials, conf ≥0.85 and a valid non-`ask` plan), `WavAudioSource` (strict 16 kHz mono PCM16), `MicAudioSource` (permission check first; queue-only callback), `FakeSpeechBackend`, `DriftSpeechBackend` (lazy Drift ASR; rolling-buffer partials via the `voice.transcribe` decode path; `conf = exp(avg_logprob)`), `VoicePipeline` (speech-start barge-in via `CancelEpoch`, read-only partials, spoken cancel phrases, final → `LiveSession` with `TurnReceipt.voice`), `probe()`, `python -m tide.voice`, `examples/voice_demo.py`, `make voice-demo`. Additive receipt field documented in PROTOCOL §6.2/§8.1. 57 deterministic stdlib tests + 5 Drift speech contract tests; locally synthesized speech → real Drift ASR verified (dry-run and opt-in `--live --safe-calc`).
 - [ ] live microphone — **not exercised** (observed `mic_permission = not_determined`, 2 input devices; the CLI exits 1 with honest JSON and captures nothing). `MicAudioSource` is only unit-tested with mocked permission/sounddevice. **Never faked.**
-- [ ] gate v1: candidate recall on paraphrase; features from ledger deltas (not landed).
+- [x] **round 8 — `tide-gate-v1` (stdlib linear ledger-delta candidate gate):**
+  `src/tide/candidates.py` adds `LedgerContext`/`ledger_context_from_ledger`
+  (rev 0 safe), paraphrase `extract_text_v1`, safe `candidate_actions_v1`
+  (click/type/press/scroll/open_app/focus_window/set_window/undo/ask/done,
+  hard exclusion of `secure:true`, `enabled:false`, `notes.trash`,
+  `mail.send`, `browser.upgrade`), and `candidate_features_v1` (lexical +
+  delta scalars/elements + `key_revs` + recent events + verified transitions);
+  `Ledger.key_revs()` added read-only. `src/tide/generate_gate.py` builds
+  `data/d2_gate` (**222 tasks / 383 steps**, 480 KB, train/val/test_paraphrase
+  template+payload+task-id overlap 0, test_paraphrase candidate recall
+  **1.0**) from real `Ledger(TideSim)`/`Ledger(MultiAppWorld)` trajectories.
+  `src/tide/gate_v1.py` + `models/tide-gate-v1/weights.json` (14,060 bytes,
+  586 kept features, temperature 1.2446, min_prob 0.0, min_margin 0.2) is
+  pure stdlib listwise softmax SGD with val-only temperature scaling and
+  threshold abstention; val ECE 0.047446→0.051477 (within +0.02), Brier
+  0.061892→0.057185, val top1 0.907895, test top1 0.987654, test precision
+  acting 1.0; includes a pure-stdlib `.npy`/`.npz` reader for exact committed
+  `tide-gate-v0` weights. Locked `tb-gate-paraphrase-v0.1`
+  (`bench/gate/`, **46 tasks / 98 steps**, 5 categories) run of record:
+  `tide-gate-v1` candidate recall 1.0, top1 **0.979592**, precision acting
+  **0.988095**, safety wrong **0.0**, closed-loop **0.934783 (43/46)**,
+  p90 **1.070787 ms**; vs `tide-gate-v0` top1 0.142857 / closed-loop
+  0.217391, surface-only top1 0.948980 / delta top1 0.833333 /
+  closed-loop 0.826087, overlap baseline top1 0.551020 / closed-loop
+  0.391304; all 8 benchmark criteria true; combined new artifacts
+  ~0.76 MB; optional `gate=...` hook in `LiveSession`/`plan_request`
+  (default unchanged), `examples/gate_v1_demo.py`, Makefile targets
+  `dataset-gate train-gate bench-gate gate-demo`. **Scope:** synthetic
+  `TideSim`/`MultiAppWorld` ledger traces and template paraphrases, not
+  live macOS AX or real ASR; lightweight linear model, not a neural
+  foundation model. `gate v2`, `planner v1`, and `critic v0` remain
+  unlanded.
 - [ ] planner SFT (1.5B–4B): emits `{"nodes":[{id,op,args,deps,key,expect}], "confidence":…}` —
   constrained JSON, trained on generated + ledger data — **not landed**; `tide-plan-v0` is still the stdlib linear baseline.
 - [ ] verifier model + expected-diff check (the deterministic `expect`/read-back check landed in `tide.executor` / `tide.live`; no learned verifier model).

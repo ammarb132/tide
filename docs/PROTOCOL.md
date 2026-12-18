@@ -305,6 +305,8 @@ scheduler executes.
 | `nodes[].expect` | optional declarative predicate (same language as task `success`) checked after execution |
 | `confidence` | optional number in `[0.0, 1.0]` |
 | `notes` | optional string |
+| `planner_source` | optional string (round 8 additive): e.g. `gate_v1` on a gate-produced plan |
+| `gate_confidence` / `gate_margin` | optional numbers in `[0.0, 1.0]` (round 8 additive): calibrated gate top-1 probability and margin recorded on a `gate_v1` plan |
 
 Unknown **top-level** keys are rejected, as are unknown node keys. `validate_plan_dict(obj)`
 returns a list of problems (`[]` = valid); `plan_json_schema()` returns a Draft 2020-12
@@ -347,7 +349,7 @@ commit concurrently).
 | field | meaning |
 |---|---|
 | `mode` | `dry-run` (default: mapping preview, `verified:false`, zero input) or `live` |
-| `planner_source` | `l0` \| `planner` \| `refusal` \| `override` \| `undo` \| `voice_cancel` |
+| `planner_source` | `l0` \| `planner` \| `refusal` \| `override` \| `undo` \| `voice_cancel` \| `gate_v1` (round 8 additive) |
 | `nodes[].status` | `ok` \| `dry_run` \| `refused` \| `ask` \| `error` \| `skipped` \| `cancelled` |
 | `nodes[].verified` | a live read-back proved the change (never true in dry-run) |
 | `nodes[].drift_calls` | the exact Drift `Decision`s the map produced (the dry-run preview) |
@@ -360,6 +362,23 @@ commit concurrently).
 A destructive text request is a single read-risk `ask` node: `ok:false`, non-empty
 `refusals`, zero dispatch. `undo_stack` lists node ids; the `undo` turn itself is not pushed.
 Unknown receipt fields are additive and must be ignored by consumers.
+
+### 6.5 Additive round-8 `gate_v1` metadata (no schema break)
+
+Round 8 adds an **opt-in** L1 candidate-gate path to `tide.live.plan_request(...)`
+(`gate=None` default; active only when a caller passes `gate=...`). When the
+gate returns a confident non-`ask`/non-`done` action after `plan_l0` does not
+match, the returned `tide.plan.v0` is a one-node plan whose top level
+additively carries `planner_source: "gate_v1"`, `gate_confidence` (calibrated
+top-1 probability) and `gate_margin` (`p_top1 - p_top2`), and the tuple source
+is `"gate_v1"`. `TurnReceipt` exposes the same `planner_source`, additive
+`gate_confidence`/`gate_margin` fields (omitted when absent), and keeps the
+plan under `receipt.plan`. If the gate abstains, `plan_request` falls through
+to an explicitly provided L2 planner or returns an `ask` refusal plan; it
+never emits an unconfident action. Existing state/action/receipt shapes are
+otherwise unchanged, and `validate_plan_dict` accepts the three additive plan
+keys. `docs/PROTOCOL.md` §6 only grows fields; it does not change v0
+semantics.
 
 ### 6.2 Additive `voice` field on `tide.receipt.v0` (round 4)
 

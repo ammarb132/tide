@@ -123,6 +123,11 @@ class Ledger:
         with self._cond:
             return self._key_revs.get(str(key), 0) if key is not None else 0
 
+    def key_revs(self) -> dict[str, int]:
+        """Read-only snapshot of the per-surface revision map."""
+        with self._cond:
+            return dict(self._key_revs)
+
     # -- event log -----------------------------------------------------------
     def events(self, since_rev: int = 0) -> list[dict]:
         with self._cond:

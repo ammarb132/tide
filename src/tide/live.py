@@ -376,7 +376,7 @@ def _default_planner():
         _DEFAULT_PLANNER = Planner.load()
     return _DEFAULT_PLANNER
 
-def plan_request(utterance: str, state: dict, *, rev: int | None=None, planner=None) -> tuple[dict, str]:
+def plan_request(utterance: str, state: dict, *, rev: int | None=None, planner=None, gate=None, ledger_ctx=None) -> tuple[dict, str]:
     text = (utterance or '').strip()
     if not text:
         return (_ask_plan("I didn't catch a request. What should I do?", rev=rev, notes='empty utterance'), 'refusal')
@@ -388,6 +388,37 @@ def plan_request(utterance: str, state: dict, *, rev: int | None=None, planner=N
         errs = validate_plan_dict(plan)
         if not errs:
             return (plan, 'l0')
+    if gate is not None:
+        try:
+            decision = gate.decide(text, state, ledger_ctx=ledger_ctx)
+        except Exception:
+            decision = None
+        if decision is not None and not decision.abstained:
+            action = decision.action if isinstance(decision.action, dict) else None
+            if action is not None and action.get('op') not in ('ask', 'done'):
+                app_key = None
+                eid = action.get('element_id')
+                if isinstance(eid, str) and '.' in eid:
+                    app_key = eid.split('.', 1)[0].lower()
+                elif action.get('op') in ('open_app', 'focus_window'):
+                    app_key = str(action.get('app') or '').strip().lower() or None
+                else:
+                    app_key = _app_key(state.get('app'))
+                node = _node('gate_v1', copy.deepcopy(action), risk='reversible', key=app_key)
+                try:
+                    gate_plan = _plan_dict(
+                        [node], rev=rev, confidence=float(decision.confidence),
+                        notes='gate_v1 candidate gate')
+                    gate_plan['planner_source'] = 'gate_v1'
+                    gate_plan['gate_confidence'] = round(float(decision.confidence), 6)
+                    gate_plan['gate_margin'] = round(float(decision.margin), 6)
+                    errs = validate_plan_dict(gate_plan)
+                except Exception:
+                    errs = ['gate plan construction failed']
+                if not errs:
+                    return (gate_plan, 'gate_v1')
+        if planner is None:
+            return (_ask_plan('I am not confident enough to act on that. What should I do?', rev=rev, notes='gate_v1 abstention'), 'refusal')
     try:
         pl = planner if planner is not None else _default_planner()
         plan = pl.plan(text, state_for_planner(state))
@@ -449,6 +480,8 @@ class TurnReceipt:
     voice: dict | None = None
     speculation: dict | None = None
     speech: dict | None = None
+    gate_confidence: float | None = None
+    gate_margin: float | None = None
 
     def to_dict(self) -> dict:
         out = {'schema': self.schema, 'turn_id': self.turn_id, 'utterance': self.utterance, 'mode': self.mode, 'epoch': self.epoch, 'cancelled': bool(self.cancelled), 'ok': bool(self.ok), 'rev_before': self.rev_before, 'rev_after': self.rev_after, 'planner_source': self.planner_source, 'plan': self.plan, 'nodes': [n.to_dict() if hasattr(n, 'to_dict') else n for n in self.nodes], 'refusals': list(self.refusals), 'undo_stack': list(self.undo_stack), 'clock': self.clock, 'end_of_speech_to_first_effect_ms': self.end_of_speech_to_first_effect_ms, 'partials_seen': int(self.partials_seen)}
@@ -458,6 +491,10 @@ class TurnReceipt:
             out['speculation'] = self.speculation
         if self.speech is not None:
             out['speech'] = self.speech
+        if self.gate_confidence is not None:
+            out['gate_confidence'] = self.gate_confidence
+        if self.gate_margin is not None:
+            out['gate_margin'] = self.gate_margin
         return out
 
 class DriftLedgerExecutor:
@@ -683,12 +720,13 @@ class DriftLedgerExecutor:
 
 class LiveSession:
 
-    def __init__(self, *, ledger: Ledger | None=None, engine: DriftEngine | None=None, observer=None, planner=None, live: bool | None=None, allow_destructive: bool=False, check_rev: bool=True, loop_guard: bool=True, max_parallel: int=1, settle_ms: float=250.0, state_fn=None, source=None, transport=None, start_observer: bool=False, speculate: str | 'SpeculationPolicy' = 'off', speak: str | SpeechPolicy | SpeechController = 'off'):
+    def __init__(self, *, ledger: Ledger | None=None, engine: DriftEngine | None=None, observer=None, planner=None, live: bool | None=None, allow_destructive: bool=False, check_rev: bool=True, loop_guard: bool=True, max_parallel: int=1, settle_ms: float=250.0, state_fn=None, source=None, transport=None, start_observer: bool=False, speculate: str | 'SpeculationPolicy' = 'off', speak: str | SpeechPolicy | SpeechController = 'off', gate=None):
         self.ledger = ledger if ledger is not None else Ledger()
         self.observer = observer
         if self.observer is not None and getattr(self.observer, 'ledger', None) is None:
             self.observer.ledger = self.ledger
         self.planner = planner
+        self.gate = gate
         self.allow_destructive = bool(allow_destructive)
         self.check_rev = bool(check_rev)
         self.loop_guard = bool(loop_guard)
@@ -793,6 +831,9 @@ class LiveSession:
         return self.ledger.snapshot()
 
     def _plan_hypothesis(self, text: str, state: dict):
+        if self.gate is not None:
+            from .candidates import ledger_context_from_ledger
+            return plan_request(text, state, rev=self.ledger.rev, planner=self.planner, gate=self.gate, ledger_ctx=ledger_context_from_ledger(self.ledger))
         return plan_request(text, state, rev=self.ledger.rev, planner=self.planner)
 
     def _run_dry(self, nodes, executor, token):
@@ -832,6 +873,9 @@ class LiveSession:
         return (results, cancelled)
 
     def _spec_plan_fn(self, text: str, state: dict):
+        if self.gate is not None:
+            from .candidates import ledger_context_from_ledger
+            return plan_request(text, state, rev=self.ledger.rev, planner=self.planner, gate=self.gate, ledger_ctx=ledger_context_from_ledger(self.ledger))
         return plan_request(text, state, rev=self.ledger.rev, planner=self.planner)
 
     def handle_request(self, utterance: str, *, end_of_speech_t0: float | None=None, plan_override: dict | None=None, partials_seen: int=0, planner_source: str | None=None, voice_meta: dict | None=None, _speculation_bundle: dict | None=None) -> TurnReceipt:
@@ -876,7 +920,11 @@ class LiveSession:
             plan = copy.deepcopy(plan_override)
             source = planner_source or 'override'
         else:
-            plan, source = plan_request(utterance, state, rev=rev_before, planner=self.planner)
+            if self.gate is not None:
+                from .candidates import ledger_context_from_ledger
+                plan, source = plan_request(utterance, state, rev=rev_before, planner=self.planner, gate=self.gate, ledger_ctx=ledger_context_from_ledger(self.ledger))
+            else:
+                plan, source = plan_request(utterance, state, rev=rev_before, planner=self.planner)
             if planner_source:
                 source = planner_source
         clock.mark('planning.end', source=source)
@@ -977,7 +1025,9 @@ class LiveSession:
             summary.first_effect_lead_ms = first_effect_lead
             summary.commit_to_first_effect_ms = commit_to_first
             speculation_dict = summary.to_dict()
-        receipt = TurnReceipt(turn_id=turn_id, utterance=utterance, mode='live' if self.live else 'dry-run', epoch=epoch_at_start, cancelled=bool(cancelled), ok=bool(ok), rev_before=rev_before, rev_after=self.ledger.rev, planner_source=source, plan=plan, nodes=node_receipts, refusals=refusals, undo_stack=list(self.undo_stack), clock=clock.to_record(), end_of_speech_to_first_effect_ms=eot_ms, partials_seen=int(partials_seen), voice=voice_meta, speculation=speculation_dict)
+        gate_conf = plan.get('gate_confidence') if isinstance(plan, dict) else None
+        gate_margin = plan.get('gate_margin') if isinstance(plan, dict) else None
+        receipt = TurnReceipt(turn_id=turn_id, utterance=utterance, mode='live' if self.live else 'dry-run', epoch=epoch_at_start, cancelled=bool(cancelled), ok=bool(ok), rev_before=rev_before, rev_after=self.ledger.rev, planner_source=source, plan=plan, nodes=node_receipts, refusals=refusals, undo_stack=list(self.undo_stack), clock=clock.to_record(), end_of_speech_to_first_effect_ms=eot_ms, partials_seen=int(partials_seen), voice=voice_meta, speculation=speculation_dict, gate_confidence=(float(gate_conf) if isinstance(gate_conf, (int, float)) and not isinstance(gate_conf, bool) else None), gate_margin=(float(gate_margin) if isinstance(gate_margin, (int, float)) and not isinstance(gate_margin, bool) else None))
         verified_t0 = time.perf_counter()
         speech_summary = self.speaker.on_turn_complete(receipt, verified_t0=verified_t0, clock=clock)
         if speech_summary is not None:

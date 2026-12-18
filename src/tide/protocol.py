@@ -378,7 +378,11 @@ class LedgerEvent:
 # Action DAG plans (tide.plan.v0)
 # ---------------------------------------------------------------------------
 
-_PLAN_TOP_KEYS = frozenset({"schema", "rev", "nodes", "confidence", "notes"})
+_PLAN_TOP_KEYS = frozenset({
+    "schema", "rev", "nodes", "confidence", "notes",
+    # additive round-8 gate metadata (no schema break)
+    "planner_source", "gate_confidence", "gate_margin",
+})
 _PLAN_NODE_KEYS = frozenset({"id", "action", "deps", "key", "optional", "risk", "expect"})
 
 
@@ -400,6 +404,15 @@ def validate_plan_dict(obj: Any) -> list[str]:
             errs.append("confidence must be a number in [0.0, 1.0]")
     if "notes" in obj and obj["notes"] is not None and not isinstance(obj["notes"], str):
         errs.append("notes must be a string")
+    if "planner_source" in obj and obj["planner_source"] is not None \
+            and not isinstance(obj["planner_source"], str):
+        errs.append("planner_source must be a string")
+    for key in ("gate_confidence", "gate_margin"):
+        if key in obj and obj[key] is not None:
+            val = obj[key]
+            if isinstance(val, bool) or not isinstance(val, (int, float)) \
+                    or not 0.0 <= float(val) <= 1.0:
+                errs.append(f"{key} must be a number in [0.0, 1.0]")
     nodes = obj.get("nodes")
     if not isinstance(nodes, list):
         errs.append("nodes must be a list")
