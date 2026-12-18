@@ -1,0 +1,4 @@
+suite,policy,backend,n_tasks,success_count,success_pct,ttfe_p50_ms,ttfe_p90_ms,wall_p50_ms,wall_p90_ms,wall_total_ms,report_serial_total_ms,mean_task_speedup,ops_per_sec,verified_steps,total_steps,required_steps,wrong_action_pct,dom_events,total_revs,ledger_events,local_pct,cost_per_task,plan_valid_pct,infer_p50_ms,infer_p90_ms,plan_nodes_total,serial_baseline_total_ms,wall_speedup
+tb-parallel-web-v0.1,scripted-dag,chromium,20,20,100.0,16.609,27.011,83.91,125.752,1809.261,4147.792,2.173,122.702,219,222,219,0.0,391,220,220,100.0,0.0,100.0,0.274,0.341,222,3360.833,1.858
+tb-parallel-web-v0.1,scripted-serial,chromium,20,20,100.0,21.706,27.929,162.647,241.673,3360.833,3195.443,0.954,66.055,219,222,219,0.0,365,220,220,100.0,0.0,100.0,0.364,0.451,222,3360.833,1.0
+tb-parallel-web-v0.1,zero,chromium,20,0,0.0,,,0.146,0.162,2.891,0,0.0,0.0,0,0,0,0.0,0,0,0,100.0,0.0,,0.003,0.004,0,3360.833,0.0

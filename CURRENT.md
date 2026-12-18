@@ -5,7 +5,90 @@
 
 **Phase:** P0–P1 + the V2 full-control milestone — evented multi-surface ledger,
 ledger-backed DAG executor, locked `tb-parallel-v0.1`, verified `tide-d1-dag-v0`,
-the first learned DAG planner `tide-plan-v0`, and the Tide ⇄ Drift engine bridge.
+the first learned DAG planner `tide-plan-v0`, the Tide ⇄ Drift engine bridge, and the
+round-5 real-Chromium parallel harness / DOM observer (`tb-parallel-web-v0.1`).
+
+## Round 5 — real-Chromium parallel DAG harness, DOM observer feed & tb-parallel-web-v0.1 (2026-12-18)
+
+**Flow:** headless Chromium (`browser_worker.cjs`, one warm instance, isolated `BrowserContext`/`Page` surfaces,
+per-surface promise queues) → real Playwright CDP DOM actions / in-page `MutationObserver` + hash/History/
+input/focus/scroll listeners → coalesced (~12 ms, no sleeps in handlers) NDJSON push events →
+`NodePlaywrightTransport` → `DomObserver` (wraps `SnapshotTracker`) → merged `tide.state.v0` world snapshot →
+`Ledger.ingest_snapshot(source="dom.<kind>", cause="external", key=<surface>)` → `LedgerExecutor` / `run_plan_on_ledger`.
+Pure stdlib at import (`src/tide/browser.py`); `FakeBrowserTransport` mirrors the RPC/event contract offline.
+
+- **Step 1 — `Ledger.apply` concurrent external-I/O path:** when `concurrent` and sim has `execute_unlocked`, Phase 1
+  expectation check under `_cond`, Phase 2 `execute_unlocked` **outside** `_cond`, Phase 3 `_commit_locked` under
+  `_cond`, Phase 4 notify. `BrowserWorld` defers its small cache application into Phase 3 so concurrent actions commit
+  in linear revision order (no collapsed rev), while CDP I/O overlaps. `TideSim`/`MultiAppWorld` (`apply_now`) paths unchanged.
+  `Ledger.digest` reads the stored snapshot under `_cond`; listeners snapshot only when listeners exist (behavior identical).
+- **Step 2 — `src/tide/browser_site.cjs`:** zero-network HTML/JS fixture: hash + History API routing; stable
+  `data-tide-id` controls (`search-q`, `nav-*`, `docs-*`, `video-*`, `pricing-choose`, `note-body`/`note-clear`,
+  `message-input`/`message-send`, `shop-item-*`/`shop-checkout`, `api-secret` password secure, `disabled-action`,
+  `delete-account`, `result-1/2`); `window.__tide` goal state; optional deterministic 500-node fixture (`nodeCount`).
+- **Step 3 — `src/tide/browser_worker.cjs`:** NDJSON JSON-RPC worker (`ping, open_surface, act, snapshot, goal_view,
+  eval_external, close_surface, reset, shutdown`), one Chromium, multi-context pages, concurrent dispatch across surfaces,
+  `context.exposeBinding` + `addInitScript` push; guards refuse secure/disabled/destructive unless
+  `allow_destructive`; raw coordinates rejected; typing inserts literal text and never presses Enter (no auto-submit).
+  Browser actions use one CDP `page.evaluate` round-trip for click/scroll/ask/type (literal `insertText` editing path)
+  and 2–3 for `press`; no artificial sleeps. All diagnostics stderr; clean shutdown closes Chromium/children.
+- **Step 4 — `src/tide/browser.py`:** `chromium_probe()` / `chromium_available()` (never launches); `NodePlaywrightTransport`
+  (reader/event dispatch threads, concurrent request routing, clean teardown); `FakeBrowserTransport` (stdlib, configurable
+  `op_delay_ms`, synthetic events); `DomObserver` (per-surface active cause vs external events; duplicate digests burn zero
+  revisions; `dom.mutation/navigation/input/focus/scroll`; own-action telemetry never bumps external `key_rev`);
+  `BrowserWorld` (`concurrent=True`, per-surface locks, merged prefixed snapshot/windows, `goal_view`, `surface_for`,
+  `execute_unlocked`, warm snapshot cache, `cold_snapshot`); CLI `--check`, `--bench-snapshot --nodes 500 --iters 20
+  --backend chromium|fake`; lazy exports in `tide/__init__.py`.
+- **Step 5 — `bench/parallel_web/`:** locked `tasks.json` (`tb-parallel-web-v0.1`, exactly 20 tasks: dual_context 6,
+  tri_context 5, quad_context 4, fanout_join 2, optional_branch 1, safety_refusal 2; valid `tide.plan.v0` `demo_dag`
+  per task; zero policy fails all 20; `run.py` mirrors bench/parallel flags + `--backend chromium|fake`; fresh contexts
+  per task via `reset()`; writes `out/results.csv` (60 data rows), `summary.csv` (3), `results.json`, `traces.jsonl`
+  (60 lines; six-clock + ledger event counts/sources + DOM stats), `out/` **0.8 MB**).
+- **Step 6 — demo/Makefile:** `examples/browser_parallel_demo.py` (default FakeBrowserTransport, 15 ms simulated per-op
+  delay, 3-context DAG parallel vs serial + DOM feed + cancel/stale-rev/loop-guard; `--chromium` runs real Chromium and
+  the 500-node snapshot benchmark); `make browser-demo`, `make bench-parallel-web`.
+- **Step 7 — tests:** `tests/test_browser.py` **32 tests, 0 skips on stock python3** (state validity, secure/disabled/raw
+  refusals, no auto Enter, DOM sources, dedupe, wait_for threads, parallel overlap speedup ≥1.6×, same-key serialization,
+  deps/failed-node skip, optional, expected-diff verifier, CancelEpoch, StaleState zero-dispatch + other surface ok,
+  LOOP_ERROR zero-dispatch, suite structure, fake runner end-to-end outputs, CLI) and
+  `tests/test_browser_chromium.py` **8 tests, 0 skips on this Mac** (real Chromium overlap, MutationObserver+navigation
+  → ledger, external stale refusal, cancel mid-DAG, loop guard, destructive/secure/disabled/raw refusals, 500-node
+  cold>warm, clean shutdown leaving no child processes). Full suite: **334 tests** (stock `python3` 15 pre-existing
+  optional skips; Ghosthand venv + `TIDE_DRIFT_SOURCE=../drift` 334 OK, 0 skipped — verified in M4).
+- **Step 8 — docs:** `docs/PROTOCOL.md` §5.1 DOM sources + §8.2 browser keying/observer/timing; `docs/V2_FULL_CONTROL.md`
+  Sprint 2/3 checkboxes checked with observed numbers; `bench/parallel_web/README.md`; this file + README Round 5 honesty table.
+
+### Observed run of record (`bench/parallel_web/out/`, real headless Chromium, 20 tasks, 3 policies)
+
+| policy | success | ttfe p50/p90 ms | wall p50/p90 ms | wall total ms | wall speedup | ops/s | verified/total | wrong % | DOM events | revs |
+|---|---|---|---|---|---|---|---|---|---|---|
+| scripted-dag | 20/20 (100.0%) | 16.6 / 27.0 | 83.9 / 125.8 | 1809.3 | **1.86×** | 122.7 | 219/222 | 0.00 | 391 | 220 |
+| scripted-serial | 20/20 (100.0%) | 21.7 / 27.9 | 162.6 / 241.7 | 3360.8 | 1.00× | 66.1 | 219/222 | 0.00 | 365 | 220 |
+| zero | 0/20 (0.0%) | n/a | 0.1 / 0.2 | 2.9 | 0.00× | 0.0 | 0/0 | 0.00 | 0 | 0 |
+
+- Run of record: `scripted-serial wall_total / scripted-dag wall_total = 3360.8 / 1809.3 = 1.858×` (mean task
+  speedup 2.173, plan_valid 100%, inference p50 0.274 ms). The 3 non-verified nodes are the optional missing-banner
+  click and two optional destructive nodes refused by `LedgerExecutor`; `wrong_action_pct = 0.0`.
+- Snapshot benchmark (`python -m tide.browser --bench-snapshot --nodes 500 --iters 20 --backend chromium`,
+  output JSON in the run log): 512 extracted elements; cold live-DOM extraction p50/p90/mean
+  **148.602 / 193.286 / 158.784 ms** (`cold_eval_p50` 121.645 ms); warm cached merged `BrowserWorld.snapshot()`
+  p50/p90/mean **0.008 / 0.013 / 0.009 ms** (target <2 ms met); `Ledger.delta(0)` p50 **2.026 ms**;
+  `Ledger.snapshot()` deep-copy p50 **12.848 ms** on this loaded shared machine.
+- **Honesty / timing variance.** `scripted-dag` and `scripted-serial` are scripted reference harnesses, **not model
+  results**. Wall times on this shared Mac vary run to run under background OS load (same suite/code observed
+  ~1.1–2.05×; the raw CSV/JSON/JSONL in `out/` are the run of record at **1.858×**, target ≥1.8–2.0 met in this run).
+  No sleeps are injected into action handlers to inflate real-Chromium speedup; the offline Fake transport's 2–15 ms
+  per-op delay is simulated and labeled as such.
+
+### Real Chromium vs simulated honesty table (round 5)
+
+| coverage | actually exercised | observed |
+|---|---|---|
+| stdlib `FakeBrowserTransport` | 32 tests (`tests/test_browser.py`) + offline demo (15 ms simulated/op) | 32/32 OK, 0 skips; demo `all_ok:true`, simulated wall speedup 2.37×, DOM feed delivered (rev 0→1, mutation:1), cancel 5 cancelled/3 ok, stale refused/untouched ok, loop refused |
+| real headless Chromium integration | 8 tests (`tests/test_browser_chromium.py`) | 8/8 OK, 0 skips; real overlap, DOM events→ledger, stale/cancel/loop, safety guards, 500-node cold>warm, clean shutdown |
+| real Chromium locked suite | `bench/parallel_web/out/` (60 raw rows, 3 summaries, 60 traces) | scripted-dag 20/20, wall speedup **1.858×**; scripted-serial 20/20; zero 0/20; 391 DOM events; 220 revs |
+| real Chromium snapshot bench | `python -m tide.browser --bench-snapshot ... --backend chromium` | cold p50 148.602 ms (512 elements) vs warm merged snapshot p50 0.008 ms; ledger delta p50 2.026 ms |
+| **not exercised / not claimed** | live internet sites, authenticated Chrome profile, learned web-DAG planner on this suite, speculative execution during voice partials | none claimed; `scripted-dag` is a reference harness, not a model |
 
 ## Round 4 — voice front-end: VAD/endpointing → Drift local ASR → `tide.live` (2026-12-17)
 

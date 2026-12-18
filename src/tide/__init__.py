@@ -43,6 +43,17 @@ def __getattr__(name: str):
 
         return getattr(observer, name)
     if name in (
+        "BrowserWorld",
+        "DomObserver",
+        "NodePlaywrightTransport",
+        "FakeBrowserTransport",
+        "chromium_available",
+        "chromium_probe",
+    ):
+        from . import browser
+
+        return getattr(browser, name)
+    if name in (
         "LiveSession",
         "DriftLedgerExecutor",
         "TurnReceipt",
@@ -116,6 +127,12 @@ __all__ = [
     "map_action",
     "MacObserver",
     "SnapshotTracker",
+    "BrowserWorld",
+    "DomObserver",
+    "NodePlaywrightTransport",
+    "FakeBrowserTransport",
+    "chromium_available",
+    "chromium_probe",
     "LiveSession",
     "DriftLedgerExecutor",
     "NodeReceipt",

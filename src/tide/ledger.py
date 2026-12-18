@@ -111,7 +111,12 @@ class Ledger:
             return d
 
     def digest(self, rev: int | None = None) -> str:
-        return state_digest(self.snapshot(rev))
+        with self._cond:
+            if rev is None:
+                return state_digest(self._snaps[self._rev])
+            if rev not in self._snaps:
+                raise KeyError(f"rev {rev} is no longer retained (current {self._rev})")
+            return state_digest(self._snaps[rev])
 
     def key_rev(self, key: str | None) -> int:
         """Revision of one surface/actor key (0 means untouched)."""
@@ -163,6 +168,10 @@ class Ledger:
         before_hash = state_digest(before)
         after = self.sim.snapshot().to_dict()
         after_hash = state_digest(after)
+        try:
+            out.state_hash = after_hash
+        except Exception:
+            pass
         changed = after_hash != before_hash
         rev = self._rev
         event: LedgerEvent | None = None
@@ -236,9 +245,9 @@ class Ledger:
                 self._check_expected(expect_rev, expect_key_rev, actor_key, surface)
                 out = self.sim.step(action)
                 event = self._commit_locked(action, out, actor_key, cause, source)
-                snap = copy.deepcopy(self._snaps[self._rev])
                 listeners = list(self._listeners)
                 elisteners = list(self._event_listeners)
+                snap = copy.deepcopy(self._snaps[self._rev]) if listeners else None
             self._notify(listeners, elisteners, snap, event)
             return out
 
@@ -246,6 +255,40 @@ class Ledger:
         with self._cond:
             surface = self._surface_for(action, actor_key)
             self._check_expected(expect_rev, expect_key_rev, actor_key, surface)
+
+        # External-I/O concurrent worlds (e.g. BrowserWorld over real
+        # Chromium/CDP) execute the action outside the ledger lock; only the
+        # commit is serialised.  TideSim/MultiAppWorld (apply_now) paths are
+        # unchanged below.
+        if hasattr(self.sim, "execute_unlocked"):
+            if getattr(self.sim, "supports_deferred_commit", False):
+                out = self.sim.execute_unlocked(
+                    action, actor_key=actor_key,
+                    allow_destructive=allow_destructive, cause=cause,
+                    defer_commit=True)
+            else:
+                try:
+                    out = self.sim.execute_unlocked(
+                        action, actor_key=actor_key,
+                        allow_destructive=allow_destructive, cause=cause)
+                except TypeError:
+                    out = self.sim.execute_unlocked(
+                        action, actor_key=actor_key,
+                        allow_destructive=allow_destructive)
+            with self._cond:
+                pending = getattr(out, "_deferred_commit", None)
+                if callable(pending):
+                    pending()
+                    try:
+                        del out._deferred_commit
+                    except Exception:
+                        pass
+                event = self._commit_locked(action, out, actor_key, cause, source)
+                listeners = list(self._listeners)
+                elisteners = list(self._event_listeners)
+                snap = copy.deepcopy(self._snaps[self._rev]) if listeners else None
+            self._notify(listeners, elisteners, snap, event)
+            return out
 
         # Phase 2: deterministic latency outside the lock so different
         # surfaces genuinely overlap in wall-clock time.
@@ -272,9 +315,9 @@ class Ledger:
                 except TypeError:
                     out = self.sim.step(action)
             event = self._commit_locked(action, out, actor_key, cause, source)
-            snap = copy.deepcopy(self._snaps[self._rev])
             listeners = list(self._listeners)
             elisteners = list(self._event_listeners)
+            snap = copy.deepcopy(self._snaps[self._rev]) if listeners else None
 
         # Phase 4: push listeners outside the lock.
         self._notify(listeners, elisteners, snap, event)

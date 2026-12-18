@@ -209,6 +209,39 @@ Concurrent actors on different surfaces advance the global `rev` but do not inva
 other's plans (`expect_key_rev`), while an external event on `notes` does invalidate a
 `notes` plan. A no-op action does not bump `rev` and appends no event.
 
+### 5.1 DOM event sources (round 5, additive — `tide.event.v0` unchanged)
+
+The real-browser DOM bridge (`tide.browser.DomObserver`, backed by in-page
+`MutationObserver` + hash/navigation/input/focus/scroll listeners in headless Chromium) records
+externally observed DOM changes through `Ledger.ingest_snapshot(..., cause="external", key=surface)`
+with `source` one of these names (frozen list `tide.browser.DOM_SOURCES`):
+
+| `source` | in-page trigger | coalescing / semantics |
+|---|---|---|
+| `dom.mutation` | `MutationObserver` on `document.documentElement` (`childList`, `subtree`, `attributes`, `characterData`) | leading-window ~12 ms timer; one event per burst; digest-deduped by `SnapshotTracker` |
+| `dom.navigation` | `hashchange`, `popstate`, page `framenavigated`/`load`, and the fixture's History-API `tide:navigate` route hook | coalesced ~12 ms; external `location.hash` changes push `dom.navigation` |
+| `dom.input` | `input` / `change` events (text fields, textareas) | coalesced; typing that does not submit stays on the same page |
+| `dom.focus` | `focusin` events | coalesced; the snapshot's `focused_id` changes |
+| `dom.scroll` | `scroll` listener | coalesced; the snapshot's `scroll` changes |
+
+`cause` distinguishes our own action from an external observer event:
+
+- `cause="action:<node id>"` / events pushed while that surface is executing one of our actions
+  are attributed to the active cause; they count as DOM telemetry but never burn an external
+  key revision. Own-action events travel with `own:true` and no snapshot payload (the action
+  response already carries the authoritative post-action state).
+- `cause="external"` events (external DOM mutation, external navigation, timer/user change)
+  carry `snapshot` + `goal_view`; `DomObserver` merges the surface cache into the full
+  `tide.state.v0` world snapshot, runs it through `SnapshotTracker.feed(..., source=f"dom.{kind}")`,
+  and only when the digest changes calls `Ledger.ingest_snapshot(..., key=surface)`.
+  Unchanged digests return `None` and burn zero revisions.
+- `Ledger.wait_for` / `Ledger.wait_for_event` are woken by the condition variable on the new
+  revision (event-driven, no polling sleep loop).
+
+The merge keeps the existing state schema; per-surface `windows[]` entries carry additive
+`url`, `scroll`, `focused_id` and `goal` fields so a change on any surface (including a
+non-active one) changes the merged content digest.
+
 The delta between two retained revisions is compact and frozen as:
 
 ```json
@@ -458,3 +491,53 @@ Partials remain read-only hypotheses: zero dispatch, `partials_seen` is reported
   `source_kind` is `fake_asr` for the synthetic envelope fixtures, `synth_speech` for
   locally synthesized speech, `wav_fixture` for an arbitrary 16 kHz WAV and `live_mic` for
   a real microphone.
+
+
+### 8.2 Browser surfaces, DOM observer timing and multi-context keying (round 5)
+
+**Transport.** `tide.browser.NodePlaywrightTransport` spawns one long-lived Node process
+(`src/tide/browser_worker.cjs`) over NDJSON JSON-RPC on stdin/stdout (all diagnostics on
+stderr). The worker owns one headless Chromium instance and opens isolated
+`BrowserContext` + `Page` surfaces (`context_mode:"context"`, the default) or a page in a
+shared context (`context_mode:"page"`). Requests are dispatched asynchronously; each surface
+has its own Node promise queue, so operations on one surface serialize while operations on
+different surfaces overlap over CDP. `FakeBrowserTransport` implements the same RPC/event
+contract in pure stdlib with an optional per-op delay (used by deterministic unit tests and
+the offline demo).
+
+**Browser keying.** `BrowserWorld` names surfaces (e.g. `tab_a`, `tab_b`, `tab_c`) and
+maintains per-surface locks plus a warm cache. `surface_for(action, actor_key)` resolves the
+surface from `actor_key`, then a `<surface>.` prefix on `element_id`, then `action["app"]`,
+then the active surface. `BrowserWorld.snapshot()` merges cached per-surface snapshots into a
+`tide.state.v0` (`app:"browser"`, `bundle:"chromium"`, active window/url/title/scroll,
+`<surface>.<data-tide-id>` element ids, `w-<surface>` windows). `goal_view()` returns
+`{"active_surface", "asked", "blocked_destructive", "<surface>": {...}}` with per-surface
+`opened, hash, page, h1, title, query, input_value, focused_id, scroll, note, message, sent,
+deleted, asked, cart, mutation_count, nav_count, placement, checked_out`.
+
+**Concurrent execution.** `Ledger.apply()` for a concurrent world with `execute_unlocked`
+(real browser I/O) performs **Phase 1** expectation check under `_cond`, **Phase 2**
+`sim.execute_unlocked(...)` outside `_cond`, **Phase 3** commit under `_cond`, **Phase 4**
+listener notification outside `_cond`. `TideSim`/`MultiAppWorld` (`apply_now`) paths are
+unchanged. BrowserWorld defers only the small cache application to the Phase-3 lock
+(`supports_deferred_commit`), so concurrent actions commit in linear revision order without
+collapsing a concurrent action's revision, while the CDP I/O stays parallel.
+
+**Action execution and safety guards (worker + Python).** Supported `tide.action.v0` ops:
+`click`, `type`, `press`, `scroll`, `wait`, `ask`, `done`, `open_app`, `focus_window`,
+`set_window`. Defense-in-depth guards refuse `secure:true`/`type="password"` controls, disabled
+controls and `data-tide-destructive="true"` controls unless `allow_destructive=true`
+(`destructive action requires confirmation`); the worker never reads a secure field's value.
+`type` inserts literal text via Chromium's in-page editing path and never sends Enter — submit
+is a separate `press`. Raw coordinates are rejected by `validate_action` before dispatch.
+`press Escape` is a real key event (it does not implicitly blur/alter focus).
+
+**Timing honesty.** Wall times in `bench/parallel_web` are `time.perf_counter()` around the
+DAG only; browser launch/context creation happens before the timer and tasks share one warm
+Chromium (fresh contexts via `transport.reset()` between tasks). No artificial sleeps are
+injected into action handlers. `Clock` records the six-clock marks per node. On a loaded
+shared machine absolute wall times vary substantially run to run; the raw CSV/JSON/JSONL in
+`bench/parallel_web/out/` are the run of record, and the fixture's own simulation-free
+handlers contain no sleeps. The snapshot benchmark (`python -m tide.browser --bench-snapshot
+--nodes 500 --iters 20 --backend chromium`) reports cold live-DOM extraction (`cold_*`) vs a
+warm cached merged `BrowserWorld.snapshot()` and `Ledger.snapshot()`/`delta()` reads.

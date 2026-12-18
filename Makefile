@@ -21,3 +21,9 @@ live-demo:
 
 voice-demo:
 	PYTHONPATH=src python3 examples/voice_demo.py
+
+browser-demo:
+	PYTHONPATH=src python3 examples/browser_parallel_demo.py
+
+bench-parallel-web:
+	PYTHONPATH=src python3 bench/parallel_web/run.py --policies scripted-dag,scripted-serial,zero
