@@ -290,13 +290,20 @@ A launch claim is only valid if produced by `tide bench run` and reproducible fr
 - [x] `tide.timeline` — six clocks (JSONL)
 - [x] `tide.schedule` — DAG scheduler with deps, keys, optional, cancellation, speedup
 - [x] `tide.ledger` — rev, snapshot, delta, subscribe, wait_for, stale-rev guard on TideSim (the Mac version after)
-- [ ] tb-parallel task spec (TideSim first; then Chromium)
+- [x] tb-parallel task spec — **`tb-parallel-v0.1`** (20 locked composite tasks over `MultiAppWorld`, 6 categories); scripted-dag 20/20 with 2.26× measured wall speedup, zero 0/20, planner 20/20 with 2.06×; raw CSV/JSON/traces + reproduction in [bench/parallel/README.md](../bench/parallel/README.md). Chromium parallel harness remains Sprint 3.
+
+**Landed 2026-12-17 (V2 full-control milestone):** `tide.world.MultiAppWorld` (5
+thread-safe surfaces + window_manager), evented causal `tide.ledger` (`tide.event.v0`,
+`tide.delta.v0`, per-key revisions, `ingest_event`), `tide.executor.LedgerExecutor`
+(risk/loop guards, expected-diff verifier, six clocks), `tide-d1-dag-v0` (180 verified
+composite tasks + SFT messages), and `tide-plan-v0` (stdlib learned DAG planner;
+d1_dag val 94.44%, zero-shot tb-parallel 20/20). See [CURRENT.md](../CURRENT.md).
 
 ### Sprint 2 — real events (week 1–2)
 - `tide.mac.observer`: AXObserver + NSWorkspace notifications → the ledger; fallback poll 100 ms.
 - DOM bridge: MutationObserver + navigation events → ledger.
 - snapshot cost benchmark: cold vs warm; target <2 ms warm on a 500-node tree.
-- "delta" format frozen in PROTOCOL.md.
+- [x] "delta" format frozen in PROTOCOL.md (`tide.delta.v0` / `tide.event.v0`, §5).
 
 ### Sprint 3 — the parallel executor on a real browser (week 2–3)
 - Playwright keeps a real DOM; two chains truly in parallel (two pages / two contexts).

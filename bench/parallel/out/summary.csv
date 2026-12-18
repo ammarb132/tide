@@ -1,0 +1,6 @@
+suite,policy,n_tasks,success_count,success_pct,ttfe_p50_ms,ttfe_p90_ms,wall_p50_ms,wall_p90_ms,wall_total_ms,report_serial_total_ms,mean_task_speedup,ops_per_sec,verified_steps,total_steps,required_steps,wrong_action_pct,local_pct,cost_per_task,total_revs,ledger_events,plan_valid_pct,infer_p50_ms,infer_p90_ms,plan_nodes_total,serial_baseline_total_ms,wall_speedup,speedup_vs_serial_heuristic
+tb-parallel-v0.1,scripted-dag,20,20,100.0,86.734,89.079,207.887,267.478,4325.971,9457.714,2.14,43.458,185,188,185,0.0,100.0,0.0,180,180,100.0,0.282,0.415,188,8979.055,2.076,
+tb-parallel-v0.1,scripted-serial,20,20,100.0,86.214,90.239,424.499,671.232,8979.055,8865.801,0.988,20.938,185,188,185,0.0,100.0,0.0,180,180,100.0,0.15,1.252,188,8979.055,1.0,
+tb-parallel-v0.1,zero,20,0,0.0,,,0.02,0.039,0.524,0,0.0,0.0,0,0,0,0.0,100.0,0.0,0,0,,0.0,0.001,0,8979.055,0.0,
+tb-parallel-v0.1,serial-heuristic,20,20,100.0,85.934,87.974,377.671,655.419,8462.315,8404.752,0.997,21.862,185,185,185,0.0,100.0,0.0,180,180,100.0,0.672,1.693,185,8979.055,1.061,
+tb-parallel-v0.1,planner,20,20,100.0,85.126,85.831,185.361,219.699,3741.903,8448.735,2.24,49.44,185,185,185,0.0,100.0,0.0,181,181,100.0,0.419,0.582,185,8979.055,2.4,2.262

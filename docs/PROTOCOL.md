@@ -166,9 +166,129 @@ One JSONL line per turn. Everything we train on and every number we publish come
 
 ---
 
-## 5. Versioning
+## 5. World events & deltas (`tide.event.v0`, `tide.delta.v0`)
 
-- `tide.state.v0`, `tide.action.v0`, `tide.trace.v0` are the strings in the JSON.
+The ledger keeps an **append-only causal event log** in addition to immutable snapshots.
+One committed state change = one event = one revision bump.
+
+```json
+{
+  "schema": "tide.event.v0",
+  "rev": 1842,
+  "t_ms": 1760000000123,
+  "source": "action",
+  "app": "chrome",
+  "what": "page → docs",
+  "before_hash": "…",
+  "after_hash": "…",
+  "cause": "action:n3",
+  "key": "chrome"
+}
+```
+
+| field | meaning |
+|---|---|
+| `schema` | always `tide.event.v0` |
+| `rev` | global revision this change produced (monotonic, starts at 3 → 4 …) |
+| `t_ms` | monotonic milliseconds since the ledger was created |
+| `source` | `action` \| `external` \| an adapter name |
+| `app` | the mutated surface (`chrome`, `safari`, `notes`, `calendar`, `mail`, `window_manager`) |
+| `what` | short human-readable effect |
+| `before_hash`, `after_hash` | content hashes of the full state before/after |
+| `cause` | `action:<node id>` for our own action, `external` for a user/OS event |
+| `key` | optional actor key / surface that owns the change |
+
+`ledger.events(since_rev=0)` returns the events with `rev > since_rev`;
+`ledger.export_events_jsonl(path)` writes them as JSONL.
+`ledger.subscribe_events(fn)` pushes event dicts; `ledger.wait_for_event(predicate)` waits
+on them. `ledger.ingest_event(source, app, what, cause="external", mutator=…)` records an
+external change and bumps both the global revision and that surface's key revision.
+
+**Per-key revisions.** Every surface has its own revision: `ledger.key_rev("notes")`.
+Concurrent actors on different surfaces advance the global `rev` but do not invalidate each
+other's plans (`expect_key_rev`), while an external event on `notes` does invalidate a
+`notes` plan. A no-op action does not bump `rev` and appends no event.
+
+The delta between two retained revisions is compact and frozen as:
+
+```json
+{
+  "schema": "tide.delta.v0",
+  "changed": true,
+  "since": 3,
+  "rev": 4,
+  "scalars": {"url": ["https://tide.test/", "https://tide.test/docs"]},
+  "elements": {"added": ["…"], "removed": ["…"], "changed": ["…"]},
+  "window": [{"…before…"}, {"…after…"}],
+  "windows": {"changed": ["chrome"], "added": [], "removed": []}
+}
+```
+
+`changed` is `true` iff anything visible moved. `scalars`, `elements` and `window`
+appear only when that category changed; `windows` appears only when the multi-window
+layout changed. `since` is the base revision and `rev` is the current revision at the
+time of the read.
+
+---
+
+## 6. Action DAG plans (`tide.plan.v0`)
+
+A plan is a DAG of protocol actions with explicit dependencies, per-app actor keys,
+risk classes and optional post-conditions. It is the unit the planner emits and the
+scheduler executes.
+
+```json
+{
+  "schema": "tide.plan.v0",
+  "rev": 0,
+  "confidence": 0.93,
+  "nodes": [
+    {"id": "n1", "action": {"op": "open_app", "app": "chrome"}, "deps": [], "key": "chrome",
+     "risk": "read", "optional": false, "expect": {"eq": ["chrome.opened", true]}},
+    {"id": "n2", "action": {"op": "open_app", "app": "notes"}, "deps": [], "key": "notes",
+     "risk": "read"},
+    {"id": "n3", "action": {"op": "set_window", "where": "left"},
+     "deps": ["n1"], "key": "chrome", "risk": "reversible",
+     "expect": {"eq": ["chrome.placement", "left"]}},
+    {"id": "n4", "action": {"op": "set_window", "where": "right"},
+     "deps": ["n2"], "key": "notes"},
+    {"id": "n5", "action": {"op": "click", "element_id": "notes.body"},
+     "deps": ["n4"], "key": "notes"},
+    {"id": "n6", "action": {"op": "type", "text": "hello", "element_id": "notes.body"},
+     "deps": ["n5"], "key": "notes", "expect": {"contains": ["notes.note", "hello"]}}
+  ]
+}
+```
+
+| field | meaning |
+|---|---|
+| `schema` | optional in a dict, if present must equal `tide.plan.v0` |
+| `rev` | optional non-negative integer: the ledger revision the plan was built against |
+| `nodes[]` | non-empty list; each node has `id` (unique, non-empty), `action` (valid `tide.action.v0`) |
+| `nodes[].deps` | optional list of node ids; all must exist; no self-dependency; acyclic (Kahn) |
+| `nodes[].key` | optional actor key; nodes sharing a key are never concurrent |
+| `nodes[].optional` | optional bool; an optional failure does not fail the plan |
+| `nodes[].risk` | optional: `read` \| `reversible` \| `destructive` (default `reversible`) |
+| `nodes[].expect` | optional declarative predicate (same language as task `success`) checked after execution |
+| `confidence` | optional number in `[0.0, 1.0]` |
+| `notes` | optional string |
+
+Unknown **top-level** keys are rejected, as are unknown node keys. `validate_plan_dict(obj)`
+returns a list of problems (`[]` = valid); `plan_json_schema()` returns a Draft 2020-12
+JSON Schema whose `$defs.action` is `action_json_schema()`. A plan can be converted to
+and from scheduler nodes with `tide.schedule.plan_from_dict()` / `plan_to_dict()`.
+
+Plan rules: actions are only `tide.action.v0`; nothing uses raw coordinates; `type` never
+submits (a `press` is a separate node); `destructive` nodes require explicit confirmation;
+stale revisions are refused with `StaleState` (per-key revisions let independent actors
+commit concurrently).
+
+---
+
+## 7. Versioning
+
+- `tide.state.v0`, `tide.action.v0`, `tide.trace.v0`, `tide.plan.v0`, `tide.event.v0`,
+  `tide.delta.v0` are the strings in the JSON.
 - Additive fields are allowed within v0 (consumers must ignore unknown fields).
 - Renaming / removing / changing meaning → v1.
 - Fixtures and datasets pin the version they were recorded with.

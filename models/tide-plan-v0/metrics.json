@@ -1,0 +1,60 @@
+{
+  "model": "tide-plan-v0",
+  "trained_on": "data/d1_dag examples split=train ONLY",
+  "n_train": 144,
+  "n_val": 36,
+  "d1_dag": {
+    "train": {
+      "n": 144,
+      "dag_valid_pct": 100.0,
+      "closed_loop_success_count": 144,
+      "closed_loop_success_pct": 100.0,
+      "mean_inference_ms": 2.539,
+      "inference_p50_ms": 2.153,
+      "mean_nodes": 6.99,
+      "mean_dag_width": 2.35
+    },
+    "val": {
+      "n": 36,
+      "dag_valid_pct": 100.0,
+      "closed_loop_success_count": 34,
+      "closed_loop_success_pct": 94.44,
+      "mean_inference_ms": 2.355,
+      "inference_p50_ms": 2.213,
+      "mean_nodes": 6.89,
+      "mean_dag_width": 2.28,
+      "speedup": {
+        "n": 36,
+        "latency_scale": 0.25,
+        "planner_wall_total_ms": 1903.9,
+        "serial_heuristic_wall_total_ms": 3716.89,
+        "speedup_vs_serial_heuristic": 1.952,
+        "planner_plan_ok": 36,
+        "serial_heuristic_plan_ok": 36
+      }
+    }
+  },
+  "training": {
+    "epochs": 40,
+    "lr": 0.5,
+    "seed": 0,
+    "fit_seconds": 6.282
+  },
+  "tb_parallel_v0_1": {
+    "suite": "tb-parallel-v0.1",
+    "latency_scale": 1.0,
+    "n_tasks": 20,
+    "success_count": 20,
+    "success_pct": 100.0,
+    "dag_valid_pct": 100.0,
+    "wrong_action_pct": 0.0,
+    "infer_p50_ms": 4.239,
+    "infer_p90_ms": 8.781,
+    "wall_total_ms": 4503.863,
+    "wall_speedup_vs_scripted_serial": 2.007,
+    "speedup_vs_serial_heuristic": 2.146,
+    "serial_heuristic_success_count": 20,
+    "scripted_serial_success_count": 20,
+    "serial_heuristic_wall_total_ms": 9666.233
+  }
+}

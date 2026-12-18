@@ -16,6 +16,10 @@ from typing import Any
 
 SCHEMA = "tide.state.v0"
 ACTION_SCHEMA = "tide.action.v0"
+PLAN_SCHEMA = "tide.plan.v0"
+DELTA_SCHEMA = "tide.delta.v0"
+EVENT_SCHEMA = "tide.event.v0"
+RISK_CLASSES = ("read", "reversible", "destructive")
 
 # Bump only on an incompatible change.  Additive fields are minor.
 SCHEMA_VERSION = 0
@@ -316,6 +320,216 @@ def action_json_schema() -> dict:
 
 
 # ---------------------------------------------------------------------------
+# World events & deltas (tide.event.v0 / tide.delta.v0)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class LedgerEvent:
+    """One line of the append-only causal log.
+
+    `cause` is how a reader tells our own action apart from an external event
+    (a user click and our click look the same without it).
+    """
+
+    rev: int
+    t_ms: int
+    source: str
+    app: str
+    what: str
+    before_hash: str
+    after_hash: str
+    cause: str
+    key: str | None = None
+    schema: str = EVENT_SCHEMA
+
+    def to_dict(self) -> dict:
+        return {
+            "schema": self.schema,
+            "rev": self.rev,
+            "t_ms": self.t_ms,
+            "source": self.source,
+            "app": self.app,
+            "what": self.what,
+            "before_hash": self.before_hash,
+            "after_hash": self.after_hash,
+            "cause": self.cause,
+            "key": self.key,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "LedgerEvent":
+        return cls(
+            rev=int(d["rev"]),
+            t_ms=int(d.get("t_ms", 0)),
+            source=str(d.get("source", "")),
+            app=str(d.get("app", "")),
+            what=str(d.get("what", "")),
+            before_hash=str(d.get("before_hash", "")),
+            after_hash=str(d.get("after_hash", "")),
+            cause=str(d.get("cause", "")),
+            key=d.get("key"),
+            schema=str(d.get("schema", EVENT_SCHEMA)),
+        )
+
+
+# ---------------------------------------------------------------------------
+# Action DAG plans (tide.plan.v0)
+# ---------------------------------------------------------------------------
+
+_PLAN_TOP_KEYS = frozenset({"schema", "rev", "nodes", "confidence", "notes"})
+_PLAN_NODE_KEYS = frozenset({"id", "action", "deps", "key", "optional", "risk", "expect"})
+
+
+def validate_plan_dict(obj: Any) -> list[str]:
+    """Validate a ``tide.plan.v0`` JSON dict.  Returns [] when valid."""
+    if not isinstance(obj, dict):
+        return ["plan must be a JSON object"]
+    errs: list[str] = []
+    unknown = set(obj) - _PLAN_TOP_KEYS
+    if unknown:
+        errs.append(f"unknown top-level keys {sorted(unknown)}")
+    if "schema" in obj and obj["schema"] != PLAN_SCHEMA:
+        errs.append(f"schema must be {PLAN_SCHEMA!r}")
+    if "rev" in obj and (not _is_int(obj["rev"]) or obj["rev"] < 0):
+        errs.append("rev must be a non-negative integer")
+    if "confidence" in obj:
+        c = obj["confidence"]
+        if isinstance(c, bool) or not isinstance(c, (int, float)) or not 0.0 <= float(c) <= 1.0:
+            errs.append("confidence must be a number in [0.0, 1.0]")
+    if "notes" in obj and obj["notes"] is not None and not isinstance(obj["notes"], str):
+        errs.append("notes must be a string")
+    nodes = obj.get("nodes")
+    if not isinstance(nodes, list):
+        errs.append("nodes must be a list")
+        return errs
+    if not nodes:
+        errs.append("nodes must be a non-empty list")
+        return errs
+
+    ids: list[str] = []
+    good_ids: set[str] = set()
+    for i, node in enumerate(nodes):
+        if not isinstance(node, dict):
+            errs.append(f"node {i} must be an object")
+            continue
+        nid = node.get("id")
+        if not isinstance(nid, str) or not nid.strip():
+            errs.append(f"node {i}: id must be a non-empty string")
+        elif nid in good_ids:
+            errs.append(f"duplicate node id {nid!r}")
+        else:
+            good_ids.add(nid)
+            ids.append(nid)
+        nu = set(node) - _PLAN_NODE_KEYS
+        if nu:
+            errs.append(f"node {nid!r}: unknown keys {sorted(nu)}")
+        if "action" not in node:
+            errs.append(f"node {nid!r}: missing action")
+        else:
+            aerrs = validate_action(node["action"])
+            for ae in aerrs:
+                errs.append(f"node {nid!r}: action: {ae}")
+        deps = node.get("deps", [])
+        if deps is None:
+            deps = []
+        if not isinstance(deps, list) or any(not isinstance(d, str) for d in deps):
+            errs.append(f"node {nid!r}: deps must be a list of strings")
+        else:
+            for d in deps:
+                if d == nid:
+                    errs.append(f"node {nid!r}: depends on itself")
+        if "optional" in node and not isinstance(node["optional"], bool):
+            errs.append(f"node {nid!r}: optional must be a bool")
+        if "risk" in node and node["risk"] not in RISK_CLASSES:
+            errs.append(f"node {nid!r}: risk must be one of {', '.join(RISK_CLASSES)}")
+        if "key" in node and node["key"] is not None and not isinstance(node["key"], str):
+            errs.append(f"node {nid!r}: key must be a string or null")
+        if "expect" in node and node["expect"] is not None and not isinstance(node["expect"], dict):
+            errs.append(f"node {nid!r}: expect must be an object or null")
+
+    # unknown / self dependencies (checked against the full id set)
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        nid = node.get("id")
+        deps = node.get("deps", [])
+        if isinstance(deps, list):
+            for d in deps:
+                if isinstance(d, str) and d not in good_ids:
+                    errs.append(f"node {nid!r}: unknown dependency {d!r}")
+
+    # Kahn's algorithm for cycles
+    adj: dict[str, list[str]] = {i: [] for i in good_ids}
+    indeg: dict[str, int] = {i: 0 for i in good_ids}
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        nid = node.get("id")
+        if nid not in good_ids:
+            continue
+        deps = node.get("deps", [])
+        if isinstance(deps, list):
+            for d in deps:
+                if isinstance(d, str) and d in good_ids and d != nid:
+                    adj[d].append(nid)
+                    indeg[nid] += 1
+    stack = [i for i, v in indeg.items() if v == 0]
+    seen = 0
+    while stack:
+        cur = stack.pop()
+        seen += 1
+        for nxt in adj[cur]:
+            indeg[nxt] -= 1
+            if indeg[nxt] == 0:
+                stack.append(nxt)
+    if seen != len(good_ids):
+        errs.append("dependency cycle")
+    return errs
+
+
+def plan_json_schema() -> dict:
+    """Draft 2020-12 JSON Schema for ``tide.plan.v0`` (for constrained decoding / SFT)."""
+    import copy
+
+    action = copy.deepcopy(action_json_schema())
+    action.pop("$schema", None)
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://tide.test/schema/tide.plan.v0.json",
+        "title": "Tide action-DAG plan v0",
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["schema", "nodes"],
+        "properties": {
+            "schema": {"const": PLAN_SCHEMA},
+            "rev": {"type": "integer", "minimum": 0},
+            "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+            "notes": {"type": "string"},
+            "nodes": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["id", "action"],
+                    "properties": {
+                        "id": {"type": "string", "minLength": 1},
+                        "action": {"$ref": "#/$defs/action"},
+                        "deps": {"type": "array", "items": {"type": "string"}},
+                        "key": {"type": ["string", "null"]},
+                        "optional": {"type": "boolean"},
+                        "risk": {"enum": list(RISK_CLASSES)},
+                        "expect": {"type": ["object", "null"]},
+                    },
+                },
+            },
+        },
+        "$defs": {"action": action},
+    }
+
+
+# ---------------------------------------------------------------------------
 # Outcome
 # ---------------------------------------------------------------------------
 
@@ -343,6 +557,10 @@ class Outcome:
 __all__ = [
     "SCHEMA",
     "ACTION_SCHEMA",
+    "PLAN_SCHEMA",
+    "DELTA_SCHEMA",
+    "EVENT_SCHEMA",
+    "RISK_CLASSES",
     "SCHEMA_VERSION",
     "digest",
     "stable_id",
@@ -356,5 +574,8 @@ __all__ = [
     "validate_action",
     "Action",
     "action_json_schema",
+    "LedgerEvent",
+    "validate_plan_dict",
+    "plan_json_schema",
     "Outcome",
 ]

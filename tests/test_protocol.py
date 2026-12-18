@@ -8,13 +8,17 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 from tide.protocol import (  # noqa: E402
     Action,
     Element,
+    LedgerEvent,
+    PLAN_SCHEMA,
     SCHEMA,
     State,
     Window,
     action_json_schema,
     digest,
+    plan_json_schema,
     state_digest,
     validate_action,
+    validate_plan_dict,
 )
 
 
@@ -108,6 +112,86 @@ class ProtocolTests(unittest.TestCase):
     def test_state_digest_accepts_dict(self):
         d = State(app="x").to_dict()
         self.assertEqual(state_digest(d), State(app="x").digest())
+
+
+def _diamond():
+    return {
+        "schema": PLAN_SCHEMA,
+        "rev": 0,
+        "confidence": 0.8,
+        "nodes": [
+            {"id": "a", "action": {"op": "open_app", "app": "chrome"}, "key": "chrome"},
+            {"id": "b", "action": {"op": "open_app", "app": "notes"}, "key": "notes"},
+            {"id": "c", "action": {"op": "set_window", "where": "left"}, "deps": ["a", "b"],
+             "key": "chrome"},
+            {"id": "d", "action": {"op": "click", "element_id": "notes.body"},
+             "deps": ["b"], "key": "notes", "risk": "read",
+             "expect": {"eq": ["notes.opened", True]}},
+        ],
+    }
+
+
+class PlanProtocolTests(unittest.TestCase):
+    def test_ledger_event_roundtrip(self):
+        e = LedgerEvent(
+            rev=3, t_ms=120, source="action", app="chrome", what="page → docs",
+            before_hash="a", after_hash="b", cause="action:n1", key="chrome",
+        )
+        d = e.to_dict()
+        self.assertEqual(d["schema"], "tide.event.v0")
+        self.assertEqual(LedgerEvent.from_dict(json.loads(json.dumps(d))), e)
+        self.assertEqual(set(d), {
+            "schema", "rev", "t_ms", "source", "app", "what", "before_hash",
+            "after_hash", "cause", "key",
+        })
+
+    def test_valid_diamond_plan(self):
+        self.assertEqual(validate_plan_dict(_diamond()), [])
+
+    def test_plan_rejects_bad_shapes(self):
+        bad = []
+        d = _diamond()
+        d["nodes"][0]["deps"] = ["b"]
+        d["nodes"][1]["deps"] = ["a"]
+        bad.append(d)  # cycle
+        d = _diamond()
+        d["nodes"][2]["deps"] = ["zzz"]
+        bad.append(d)  # unknown dependency
+        d = _diamond()
+        d["nodes"][0]["action"] = {"op": "click", "x": 10, "y": 20}
+        bad.append(d)  # raw coordinates
+        d = _diamond()
+        d["nodes"][0]["risk"] = "yolo"
+        bad.append(d)
+        d = _diamond()
+        d["confidence"] = 1.5
+        bad.append(d)
+        d = _diamond()
+        d["wat"] = 1
+        bad.append(d)
+        d = _diamond()
+        d["nodes"].append({"id": "a", "action": {"op": "done"}})
+        bad.append(d)
+        d = _diamond()
+        d["nodes"][1]["action"] = {"op": "done"}
+        d["nodes"][1]["deps"] = ["b"]
+        bad.append(d)  # self dependency
+        for i, plan in enumerate(bad):
+            with self.subTest(i=i):
+                self.assertTrue(validate_plan_dict(plan))
+        self.assertTrue(validate_plan_dict(None))
+        self.assertTrue(validate_plan_dict({"schema": PLAN_SCHEMA, "nodes": []}))
+
+    def test_plan_schema(self):
+        s = plan_json_schema()
+        self.assertEqual(s["$schema"], "https://json-schema.org/draft/2020-12/schema")
+        self.assertEqual(s["properties"]["schema"]["const"], PLAN_SCHEMA)
+        self.assertIn("action", s["$defs"])
+        self.assertIn("oneOf", s["$defs"]["action"])
+        self.assertEqual(s["properties"]["nodes"]["items"]["properties"]["action"]["$ref"],
+                         "#/$defs/action")
+        self.assertFalse(s["additionalProperties"])
+        self.assertIn("risk", s["properties"]["nodes"]["items"]["properties"])
 
 
 if __name__ == "__main__":

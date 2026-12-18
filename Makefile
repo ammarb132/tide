@@ -6,3 +6,12 @@ demo:
 
 dataset:
 	PYTHONPATH=src python3 -m tide.generate data/d0 0
+
+bench-parallel:
+	PYTHONPATH=src python3 bench/parallel/run.py --policies scripted-dag,scripted-serial,zero,serial-heuristic,planner
+
+dataset-dag:
+	PYTHONPATH=src python3 -m tide.generate_dag data/d1_dag 0
+
+train-planner:
+	PYTHONPATH=src python3 -m tide.planner train --examples data/d1_dag/examples.jsonl --tasks data/d1_dag/tasks.jsonl --out models/tide-plan-v0

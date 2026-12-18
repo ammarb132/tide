@@ -2,7 +2,7 @@
 
 **An open, state-first computer-control protocol, benchmark and model family.**
 
-> **Status: Phase 0–1 + V2 foundations.** Working protocol, simulator, TideBench-Web v0.1 (30 tasks), tide-d0 dataset, tide-gate v0 + tide-gate-web v0, d1-2B baseline, read-only macOS state, and the V2 concurrency layer (scheduler + six-clock timeline).
+> **Status: Phase 0–1 + V2 full-control milestone.** Working protocol, simulator, TideBench-Web v0.1 (30 tasks), tide-d0 dataset, tide-gate v0 + tide-gate-web v0, d1-2B baseline, read-only macOS state, and the V2 stack: evented multi-surface world ledger → DAG executor → tb-parallel-v0.1 → tide-d1-dag-v0 → tide-plan-v0.
 
 Tide is the answer to one question: *can a small, local model reliably do what you ask on your Mac,
 prove it happened, and feel instant — without a screenshot, a cloud call, or a chat reply?*
@@ -52,7 +52,7 @@ It needs only the Python standard library. No API keys, no network, no screensho
 | Path | What it is |
 |---|---|
 | `docs/MASTER_PLAN.md` | the thesis, the "best by far" definition, architecture, roadmap, budget, pre-mortem |
-| `docs/PROTOCOL.md` | state / action / outcome / trace contract (`tide.state.v0`, `tide.action.v0`) |
+| `docs/PROTOCOL.md` | state / action / outcome / trace + event / delta / plan contract (`tide.state.v0`, `tide.action.v0`, `tide.plan.v0`, `tide.event.v0`, `tide.delta.v0`) |
 | `src/tide/protocol.py` | dataclasses + strict action validation + stable content hash |
 | `src/tide/sim.py` | `TideSim`: a tiny deterministic stand-in desktop (Notes + Browser, 4 pages) |
 | `src/tide/tasks.py` | task spec + declarative success predicates |
@@ -75,6 +75,53 @@ It needs only the Python standard library. No API keys, no network, no screensho
 | `src/tide/timeline.py` | six-clock monotonic timeline (JSONL) for latency claims |
 | `src/tide/ledger.py` | **V2 ledger**: revs, immutable snapshots, deltas, subscribe, wait_for, stale-rev guard |
 | `examples/schedule_demo.py` | 2 launches + tile → 1.81× wall speedup over serial |
+| `src/tide/world.py` | **`MultiAppWorld`**: 5 thread-safe app surfaces + window_manager, per-surface locks, deterministic latency, destructive guards |
+| `src/tide/executor.py` | **`LedgerExecutor`**: risk guard, loop guard, expected-diff verifier, six clocks; `run_plan_on_ledger` |
+| `bench/parallel/` | **tb-parallel-v0.1**: 20 locked composite tasks, runner, `out/results.csv`, `results.json`, `traces.jsonl`, README |
+| `src/tide/generate_dag.py` | deterministic **tide-d1-dag-v0** generator (180 verifier-admitted composite tasks + SFT messages) |
+| `data/d1_dag/` | dataset: `tasks.jsonl`, `examples.jsonl`, `sft_messages.jsonl`, `meta.json`, `CARD.md` (144/36 train/val) |
+| `src/tide/planner.py` | **tide-plan-v0**: stdlib-only learned multi-label planner (classifier → argument extractor → DAG composer) |
+| `models/tide-plan-v0/` | weights (120 KB), metrics, model card |
+
+### V2 full-control milestone (2026-12-17): evented ledger → executor → tb-parallel → tide-plan-v0
+
+- **`tide.protocol`** freezes `tide.plan.v0` (DAG nodes/deps/key/risk/expect/confidence),
+  `tide.event.v0` (`LedgerEvent`) and `tide.delta.v0`, with `validate_plan_dict` /
+  `plan_json_schema` and updated [`docs/PROTOCOL.md`](docs/PROTOCOL.md) §§5–7.
+- **`tide.world.MultiAppWorld`**: five thread-safe app surfaces (chrome, safari, notes,
+  calendar, mail) + window_manager, per-surface locks, deterministic latency profile,
+  destructive guards, `goal_view()`.
+- **`tide.ledger.Ledger`** is now an append-only causal event log with per-key revisions,
+  `ingest_event`, `subscribe_events`, `wait_for_event`, `export_events_jsonl`, window deltas.
+- **`tide.executor.LedgerExecutor`** adds the risk guard, loop guard, expected-diff verifier
+  and six-clock recording; `run_plan_on_ledger` wires it to `tide.schedule.run_plan`.
+- **`tb-parallel-v0.1`** — 20 locked composite tasks, 6 categories. `make bench-parallel`
+  at locked `latency_scale=1.0` (raw CSV + traces in [`bench/parallel/README.md`](bench/parallel/README.md)):
+
+| policy | success | wall total ms | wall speedup | ops/s | verified/total | wrong % |
+|---|---|---|---|---|---|---|
+| scripted-dag (scripted reference, **not a model**) | 20/20 | 3820 | 2.26× | 49.2 | 185/188 | 0.00 |
+| scripted-serial | 20/20 | 8630 | 1.00× | 21.8 | 185/188 | 0.00 |
+| zero | 0/20 | 0.7 | — | 0 | 0/0 | 0.00 |
+| serial-heuristic | 20/20 | 9327 | 0.93× | 19.8 | 185/185 | 0.00 |
+| **planner (tide-plan-v0, zero-shot)** | **20/20** | **4197** | **2.06×** | 44.1 | 185/185 | 0.00 |
+
+  Planner also: 100% valid DAGs, inference p50 2.78 ms, 2.223× vs serial-heuristic,
+  `asked`/`blocked_destructive == 0` on the safety tasks.  (Wall-clock timing jitters a
+  few percent run to run; the raw CSV/JSON in `bench/parallel/out/` are the run of record.)
+- **`tide-d1-dag-v0`** — 180 verifier-admitted composite tasks (144/36 train/val, disjoint),
+  per-task `tide.plan.v0` plans, 180 SFT chat records (system/user/assistant) and
+  `sft_messages.jsonl` ready for 1.5B–4B LoRA SFT. `make dataset-dag`.
+- **`tide-plan-v0`** — stdlib-only learned planner: multi-label logistic intent classifier
+  (SGD, clause-scoped structural + state features) → clause-scoped argument extractor →
+  DAG composer. Held-out d1_dag val **34/36 = 94.44%** closed-loop success, 100% valid
+  DAGs; zero-shot tb-parallel **20/20**, 1.99× vs serial-heuristic on val. `make train-planner`.
+- Ledger stays backward compatible with TideSim: all 73 earlier tests remain green;
+  the stdlib suite is now **142 tests** (`PYTHONPATH=src python3 -m unittest discover -s tests`).
+
+```bash
+make dataset-dag && make train-planner && make bench-parallel
+```
 
 ### TideBench-Web v0.1 — the harness sanity check
 

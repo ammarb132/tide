@@ -9,3 +9,5 @@ examples/last_trace.json
 .DS_Store
 
 .chunkhound/
+.dsh-frontier-plan.md
+.dsh-frontier-review.md

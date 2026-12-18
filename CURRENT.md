@@ -1,45 +1,91 @@
-# Tide — current state (2026-12-17)
+# Tide — current state (2026-12-17, V2 full-control milestone)
 
-**Public repo:** https://github.com/ammarb132/tide (pushed; CI: unit tests workflow).
-**Live links:** [README](../README.md) · [benchmark](../bench/web/README.md) · [plan](../docs/MASTER_PLAN.md)
+**Public repo:** https://github.com/ammarb132/tide
+**Read first:** [docs/V2_FULL_CONTROL.md](docs/V2_FULL_CONTROL.md) · [docs/PROTOCOL.md](docs/PROTOCOL.md) · [bench/parallel/README.md](bench/parallel/README.md)
 
-**Phase:** P0–P1 + V2 foundations. **Read [docs/V2_FULL_CONTROL.md](docs/V2_FULL_CONTROL.md) first** — it supersedes the narrow gate framing: ledger, DAG scheduler, streaming intent, six clocks, TideBench V2.
+**Phase:** P0–P1 + the V2 full-control milestone — evented multi-surface ledger,
+ledger-backed DAG executor, locked `tb-parallel-v0.1`, verified `tide-d1-dag-v0`,
+and the first learned DAG planner `tide-plan-v0`.
 
-## Landed
+## Landed this milestone
 
-- `docs/MASTER_PLAN.md` — thesis, "best by far" definition, architecture, roadmap, budget, pre-mortem.
-- `docs/PROTOCOL.md` + `src/tide/protocol.py` — `tide.state.v0` / `tide.action.v0`; strict action
-  validation (no raw coordinates, no auto-submit, secure fields); stable content hash; JSON schema helper.
-- `src/tide/sim.py` — `TideSim` (Notes + Browser, 4 pages) deterministic world with verified `step()`.
-- `src/tide/tasks.py`, `runner.py`, `policies.py` — declarative success predicates, per-step trace, baselines.
-- `bench/tasks.json` — seed-v0: 8 protocol-smoke tasks. Scripted 8/8; zero 0/8; dumb heuristic 5/8.
-- `bench/web/` — **TideBench-Web v0.1**: **30** Chromium fixture tasks, Playwright runner, scorer.
-  Scripted demo_plan = **30/30 tasks, 45/45 steps verified**; zero policy 0/30. Harness check, not a model result.
-- `src/tide/generate.py` — deterministic D0 generator: 68 tasks, 102 state→action examples, 54/14 split.
-  `data/d0/` (card + tasks.jsonl + examples.jsonl + meta.json).
-- `src/tide/mac.py` — **read-only** macOS AX snapshot → `tide.state.v0`. Verified live: Calculator 28 elements; Electron DSH 4 elements (Chromium AX hole). Never sends input.
-- **First learned model `tide-gate-v0`** (numpy softmax over instruction+state tokens): val 21/22 = 95.45%; instruction-only ablation 10/22 = 45.45%; closed-loop val 14/14. Card: models/tide-gate-v0/MODEL_CARD.md.
-- **`tide-gate-web-v0`** (candidate scorer on 30 TideBench-Web Chromium tasks): LOO 27/45 = 60.0% step acc, 16/30 tasks fully correct; coverage 45/45; baselines 28.9%/15.6%. Card: models/tide-gate-web-v0/MODEL_CARD.md.
-- **Prompt-only baseline**: Liquid d1-2B MLX 4-bit choice API over the same 45 steps/candidates → 26/45 = 57.8%, 14/30 tasks. (`bench/web/baseline_d1.py`, `bench/web/out/d1-baseline.json`). Gate 60% ≈ d1 57.8% — tiny data.
-- **V2**: docs/V2_FULL_CONTROL.md; `tide.schedule` DAG scheduler (deps, per-app keys, optional, cancellation, speedup) + `tide.timeline` six clocks; demo: 2 launches+tile 1.81× speedup; +12 tests.
-- **Prompt-only baseline** d1-2B: 26/45=57.8% vs gate-web LOO 60.0%.
-- **V2 ledger**: `tide.ledger` — revisions, immutable snapshots, delta, subscribe, event-driven wait_for, StaleState guard; +9 tests.
-- Tests: **73** — all pass with numpy in the Ghosthand venv; plain python3: 67 pass + 6 skips under the Ghosthand venv (with PyObjC); plain python3 runs 39 + 1 skip (`PYTHONPATH=src python3 -m unittest discover -s tests`).
+- **Protocol freeze (`tide.protocol`, docs/PROTOCOL.md §§5–7)** — `tide.plan.v0`
+  (`PLAN_SCHEMA`, `validate_plan_dict`, `plan_json_schema`), `tide.event.v0`
+  (`LedgerEvent`), `tide.delta.v0`, `RISK_CLASSES`.
+- **`tide.world.MultiAppWorld`** — five thread-safe app surfaces (chrome, safari,
+  notes, calendar, mail) + window_manager; per-surface locks; deterministic latency
+  profile; destructive guards; protocol-valid snapshot + `goal_view()`.
+- **`tide.ledger` V2** — append-only causal event log (`events`, `export_events_jsonl`),
+  per-key revisions (`key_rev`, `expect_key_rev`), `ingest_event`, `subscribe_events`,
+  `wait_for_event`, window deltas, concurrent-safe apply; TideSim back-compat kept.
+- **`tide.schedule` + `tide.executor`** — Node `risk`/`expect`; `plan_from_dict` /
+  `plan_to_dict`; `CancelEpoch`; clock-aware `run_plan(pass_node=True)`;
+  `LedgerExecutor` risk guard, loop guard, expected-diff verifier, six clocks;
+  `run_plan_on_ledger`. Exported from `tide.__init__`.
+- **`bench/parallel/` — tb-parallel-v0.1** — 20 locked composite tasks in 6 categories,
+  5 policies, raw `out/results.csv` + `summary.csv` + `results.json` + `traces.jsonl`.
+
+| policy (latency_scale 1.0) | success | wall total ms | wall speedup | ops/s | verified/total | wrong % |
+|---|---|---|---|---|---|---|
+| scripted-dag (scripted, not a model) | 20/20 | 3820 | 2.259× | 49.2 | 185/188 | 0.00 |
+| scripted-serial | 20/20 | 8630 | 1.00× | 21.8 | 185/188 | 0.00 |
+| zero | 0/20 | 0.7 | — | 0 | 0/0 | 0.00 |
+| serial-heuristic | 20/20 | 9327 | 0.925× | 19.8 | 185/185 | 0.00 |
+| **planner (tide-plan-v0, zero-shot)** | **20/20** | **4197** | **2.056×** | 44.1 | 185/185 | 0.00 |
+
+  Planner: 100% valid DAGs, inference p50 2.78 ms, 2.223× vs serial-heuristic.
+  Wall-clock timings jitter a few percent run to run; the raw CSV/JSON in
+  `bench/parallel/out/` is the run of record.
+  Scripted-dag 185/188 verified = the 3 optional nodes (one unavailable-control
+  optional branch + two optional destructive nodes refused by the risk guard).
+- **`src/tide/generate_dag.py` → `data/d1_dag/` (tide-d1-dag-v0)** — 180 verifier-admitted
+  composite tasks (144 train / 36 val, disjoint), examples, 180 SFT chat records,
+  meta.json, CARD.md. Payloads/phrases disjoint from tb-parallel.
+- **`src/tide/planner.py` → `models/tide-plan-v0/`** — stdlib-only, <200 KB weights:
+  multi-label logistic intent classifier (SGD; clause-scoped structural + state features)
+  → clause-scoped argument extractor → DAG composer; `serial_heuristic_plan` baseline.
+  Held-out d1_dag val **34/36 = 94.44%** closed-loop, 100% valid DAGs; zero-shot
+  tb-parallel **20/20**; val speedup vs serial-heuristic 1.99×.
+- **Tests: 142 stdlib tests, 6 skipped** (5 numpy-gated gate tests + 1 PyObjC-gated macOS)
+  — `PYTHONPATH=src python3 -m unittest discover -s tests -v` → OK.
+- **Makefile** — `dataset-dag`, `train-planner`, `bench-parallel`.
+- Docs updated: README, PROTOCOL (§5 events/deltas, §6 plans, §7 versioning), V2 doc
+  Sprint 1 checkbox, bench/parallel/README.md.
+
+## Earlier (kept)
+
+P0–P1: protocol + TideSim + seed suite (8 tasks) + TideBench-Web v0.1 (30 Chromium
+tasks, scripted 30/30) + tide-d0 (68 tasks / 102 examples) + tide-gate-v0 (val 21/22)
++ tide-gate-web-v0 (LOO 27/45 = 60%) + prompt-only d1-2B 26/45 = 57.8% + read-only
+macOS AX snapshot. V2 foundations: `tide.schedule`, `tide.timeline`, first `tide.ledger`.
+
+## Commands
+
+```bash
+cd /Users/ammarbanday/Developer/projects/tide
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+python3 -m compileall -q src tests bench/parallel examples
+PYTHONPATH=src python3 examples/demo.py
+PYTHONPATH=src python3 examples/schedule_demo.py
+make dataset-dag && make train-planner && make bench-parallel
+```
 
 ## Open issues / next (in order)
 
-1. **Real baseline for TideBench-Web:** a prompt-only plan generator (any API model, JSON schema) and
-   a zero/noop baseline; record latency. Until then, only the scripted harness is measured.
-2. **Grow TideBench-Web to 30 tasks + adversarial negatives**; add per-phase timings and a results.json recommender; freeze suite v1.
-3. **P2 (seed done)**: mac snapshot works (read-only). Next: `tide.mac` verified dispatch with live re-validation + the trace recorder.
-4. **P3**: teacher-generation pipeline + D1 (10k+ verified), scenario sampler.
-5. **P4**: first model (`tide-gate` or `tide-plan`) + card + locked eval.
-6. **Publish**: commit → GitHub (ammarb132), README + diff, then HF model/dataset.
+1. **Real parallel harness:** tb-parallel-v0.1 is MultiAppWorld-only; Sprint 3 is a
+   Playwright multi-context Chromium version with real DOM threads.
+2. **Larger planner / SFT:** `data/d1_dag/sft_messages.jsonl` + `tide.plan.v0` JSON
+   schema are ready; no GPU/MLX fine-tune yet (disk-constrained). tide-plan-v0 is a
+   lightweight linear baseline, not an LLM.
+3. **Real events:** AXObserver/DOM MutationObserver feed → `Ledger.ingest_event` still
+   to land (Sprint 2); the ledger API and `tide.event.v0` are frozen.
+4. **`tide.mac` dispatch + live re-validation**; undo journal; speculation receipts.
+5. Publishing the new dataset/weights cards + commit/push; CI now runs 142 stdlib tests.
 
 ## Environment notes
 
-- Machine: M3 Pro 18 GB, disk nearly full (3.6 GB free as of Dec 17) → clean up before large model work.
-- Playwright: `~/forgotten-sky-sanctuary/node_modules/playwright`; Chromium headless shell
-  `~/Library/Caches/ms-playwright/chromium_headless_shell-1243/...`. Set `TIDE_PLAYWRIGHT`, `TIDE_CHROMIUM`.
-- Python 3.15 stdlib only for tests. No API keys in env (web search down).
-- Drift live source: `~/Library/Application Support/Ghosthand/source` (READ-ONLY reference; it is the running app).
+- Machine: M3 Pro 18 GB, disk nearly full (3.6 GB free as of Dec 17) → keep artifacts small
+  (weights 120 KB; d1_dag ~1.2 MB; bench out ~1.5 MB incl. traces).
+- Python 3.15 stdlib only for tests (no numpy needed for the V2 modules).
+- Playwright: `~/forgotten-sky-sanctuary/node_modules/playwright` (unchanged).
+- Drift live source: `~/Library/Application Support/Ghosthand/source` (READ-ONLY).

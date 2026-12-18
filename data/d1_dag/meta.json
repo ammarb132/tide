@@ -1,0 +1,41 @@
+{
+  "dataset": "tide-d1-dag-v0",
+  "seed": 0,
+  "n_tasks": 180,
+  "n_examples": 180,
+  "n_sft_messages": 180,
+  "split_counts": {
+    "val": 36,
+    "train": 144
+  },
+  "family_counts": {
+    "calendar_event": 12,
+    "chrome_nav": 5,
+    "chrome_scroll": 4,
+    "chrome_search": 6,
+    "mail_draft": 8,
+    "notes_write": 26,
+    "refuse_destructive": 30,
+    "safari_nav": 3,
+    "safari_scroll": 3,
+    "safari_search": 9,
+    "tile_pair": 55,
+    "tile_quad": 19
+  },
+  "n_labels": 56,
+  "labels_in_train": 56,
+  "labels_in_val": 41,
+  "labels_missing_from_train": [],
+  "op_histogram": {
+    "ask": 30,
+    "click": 334,
+    "open_app": 384,
+    "press": 43,
+    "scroll": 39,
+    "set_window": 186,
+    "type": 235
+  },
+  "mean_nodes": 6.95,
+  "mean_dag_width": 2.339,
+  "verified": true
+}

@@ -18,6 +18,8 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 
+from .protocol import PLAN_SCHEMA, digest, validate_plan_dict
+
 
 @dataclass(frozen=True)
 class Node:
@@ -26,6 +28,8 @@ class Node:
     deps: tuple[str, ...] = ()
     key: str | None = None  # serialisation key: same key ⇒ never concurrent
     optional: bool = False
+    risk: str = "reversible"  # read | reversible | destructive
+    expect: dict | None = None  # declarative goal_ok predicate checked post-action
 
 
 @dataclass
@@ -37,11 +41,14 @@ class NodeResult:
     effect: str = ""
     error: str | None = None
     elapsed_ms: float = 0.0
+    rev: int | None = None
+    verified_expect: bool | None = None
 
     def to_dict(self) -> dict:
         return {
             "id": self.id, "status": self.status, "ok": self.ok, "verified": self.verified,
             "effect": self.effect, "error": self.error, "elapsed_ms": round(self.elapsed_ms, 3),
+            "rev": self.rev, "verified_expect": self.verified_expect,
         }
 
 
@@ -98,6 +105,77 @@ def validate_plan(plan) -> list[str]:
     return errors
 
 
+def plan_from_dict(d: dict) -> tuple[Node, ...]:
+    """Convert a ``tide.plan.v0`` JSON dict to scheduler Nodes."""
+    errs = validate_plan_dict(d)
+    if errs:
+        raise ValueError("invalid plan dict: " + "; ".join(errs))
+    nodes: list[Node] = []
+    for n in d["nodes"]:
+        nodes.append(Node(
+            id=n["id"],
+            action=dict(n["action"]),
+            deps=tuple(n.get("deps") or ()),
+            key=n.get("key"),
+            optional=bool(n.get("optional", False)),
+            risk=n.get("risk", "reversible"),
+            expect=n.get("expect"),
+        ))
+    return tuple(nodes)
+
+
+def plan_to_dict(plan, *, rev: int | None = None, confidence: float = 1.0) -> dict:
+    """Convert scheduler Nodes to a validated ``tide.plan.v0`` JSON dict."""
+    out: dict = {
+        "schema": PLAN_SCHEMA,
+        "nodes": [
+            {
+                "id": n.id,
+                "action": dict(n.action),
+                "deps": list(n.deps),
+                "key": n.key,
+                "optional": bool(n.optional),
+                "risk": n.risk,
+                "expect": n.expect,
+            }
+            for n in plan
+        ],
+        "confidence": float(confidence),
+    }
+    if rev is not None:
+        out["rev"] = int(rev)
+    errs = validate_plan_dict(out)
+    if errs:
+        raise ValueError("invalid plan: " + "; ".join(errs))
+    return out
+
+
+class CancelEpoch:
+    """Cancellation epoch: a token from an old epoch returns True after bump()."""
+
+    def __init__(self) -> None:
+        self._epoch = 0
+        self._lock = threading.Lock()
+
+    @property
+    def epoch(self) -> int:
+        with self._lock:
+            return self._epoch
+
+    def bump(self) -> int:
+        with self._lock:
+            self._epoch += 1
+            return self._epoch
+
+    def token(self):
+        captured = self.epoch
+
+        def cancelled() -> bool:
+            return self.epoch != captured
+
+        return cancelled
+
+
 def _fields(out) -> tuple[bool, bool, str, str | None]:
     """Normalise a Tide Outcome / dict / simple object to (ok, verified, effect, error)."""
     if isinstance(out, dict):
@@ -110,12 +188,21 @@ def _fields(out) -> tuple[bool, bool, str, str | None]:
     return ok, verified, effect, error
 
 
+def _extras(out) -> tuple[int | None, bool | None]:
+    """Optional (rev, verified_expect) returned by a LedgerExecutor outcome."""
+    if isinstance(out, dict):
+        return out.get("rev"), out.get("verified_expect")
+    return getattr(out, "rev", None), getattr(out, "verified_expect", None)
+
+
 def run_plan(plan, executor, *, max_parallel: int = 8, is_cancelled=None,
-             lock=threading.Lock()) -> PlanReport:
+             clock=None, pass_node: bool = False) -> PlanReport:
     """Execute a DAG.
 
     `executor(action_dict) -> Outcome | dict` (thread-safe; concurrent calls are allowed for
     different keys). `is_cancelled() -> bool` is polled before every submission.
+    With `pass_node=True` the executor receives the whole Node (so it can see id,
+    key, risk and expect).  With `clock`, dispatch/response/feedback marks are recorded.
     """
     plan = list(plan)
     errors = validate_plan(plan)
@@ -133,9 +220,9 @@ def run_plan(plan, executor, *, max_parallel: int = 8, is_cancelled=None,
     cancelled = False
     started = time.perf_counter()
 
-    def timed(action):
+    def timed(n):
         t0 = time.perf_counter()
-        out = executor(action)
+        out = executor(n) if pass_node else executor(n.action)
         return out, (time.perf_counter() - t0) * 1000.0
 
     with ThreadPoolExecutor(max_workers=max_parallel) as pool:
@@ -167,7 +254,9 @@ def run_plan(plan, executor, *, max_parallel: int = 8, is_cancelled=None,
                         continue
                     if n.key is not None and n.key in active_keys:
                         continue
-                    fut = pool.submit(timed, n.action)
+                    if clock is not None:
+                        clock.mark("dispatch.start", node=nid, key=n.key)
+                    fut = pool.submit(timed, n)
                     running[fut] = nid
                     submit_at[nid] = time.perf_counter()
                     if n.key is not None:
@@ -183,12 +272,20 @@ def run_plan(plan, executor, *, max_parallel: int = 8, is_cancelled=None,
                 try:
                     out, ms = fut.result()
                     ok, verified, effect, error = _fields(out)
+                    rev, verified_expect = _extras(out)
                 except Exception as e:  # executor crashed
                     ok, verified, effect, error, ms = False, False, "", f"{type(e).__name__}: {e}", 0.0
+                    rev, verified_expect = None, None
                 success = bool(ok and verified)
                 status[nid] = "ok" if success else "error"
                 results[nid] = NodeResult(nid, status[nid], bool(ok), bool(verified),
-                                          effect, error, ms)
+                                          effect, error, ms, rev, verified_expect)
+                if clock is not None:
+                    clock.mark("dispatch.end", node=nid, elapsed_ms=round(ms, 3))
+                    clock.mark("response.start", node=nid)
+                    clock.mark("response.end", node=nid)
+                    clock.mark("feedback.start", node=nid)
+                    clock.mark("feedback.end", node=nid)
 
     # anything never run is cancelled (or skipped if it simply had no path to run)
     for nid in order:
