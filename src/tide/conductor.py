@@ -388,6 +388,13 @@ def probe_conductor(source: str | Path | None = None) -> dict[str, Any]:
         vis = probe_vision()
     except Exception as e:
         vis = {"schema": "tide.vision.probe.v0", "ok": False, "error": f"{type(e).__name__}: {e}"}
+    try:
+        # Round 24: read-only OCR capability report (never captures or prompts TCC).
+        from .ocr import probe_ocr
+
+        ocr = probe_ocr()
+    except Exception as e:
+        ocr = {"schema": "tide.ocr.probe.v0", "ok": False, "error": f"{type(e).__name__}: {e}"}
     return {
         "schema": "tide.conductor.probe.v0",
         "ok": True,
@@ -405,6 +412,7 @@ def probe_conductor(source: str | Path | None = None) -> dict[str, Any]:
         "builtin_tts_names_rejected": list(BUILTIN_TTS_NAMES),
         "pointer": pp,
         "vision": vis,
+        "ocr": ocr,
     }
 
 

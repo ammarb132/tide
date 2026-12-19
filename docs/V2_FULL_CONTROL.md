@@ -875,6 +875,74 @@ accuracy); v1's added value is the unified multi-signal calibrated
 preference-ranking interface, the standalone `no-plancheck` ablation at
 0.963889, and zero-shot transfer to `tb-select-v0.1`.
 
+## Round 24 — `tide-ocr-v0` opt-in privacy-safe synthetic OCR + locked `tb-ocr-v0.1` (2026-12-19)
+
+**Additive, pure stdlib, synthetic 128×80 raster + built-in 5×7 font only; `src/tide/protocol.py`, `src/tide/pointer.py`, `src/tide/vision.py`, `data/`, `models/`, prior benches and `pyproject.toml` untouched.**
+- `src/tide/ocr.py`: separate opt-in `tide.ocr.*` schemas (frame, capture, box, word, reading,
+  receipt, probe, cli) and `OCR_MODES = template_ocr | raw_threshold_baseline |
+  downsample_nearest_baseline | no_lexicon_ablation | no_privacy_mask_ablation`; fail-closed
+  `OcrPolicy` (opt_in False, empty allowlist, mask_secure_regions True, store_raw_frames False
+  rejected when True, max_history_frames 8 in 1..64, fail_closed_on_unknown_acl True, use_lexicon
+  True, min_glyph_confidence 0.60, min_word_confidence 0.65, min_contrast 18, max_candidates 8);
+  deterministic 5×7 bitmap `FONT_5X7` (49 distinct glyphs A–Z, 0–9, `. , : - / ! ? $ % # + ( )`;
+  trimmed-template uniqueness + `render_glyph`); `OcrWorld`/`OcrElement`/`OcrFrame` 128×80
+  rasterizer over 1440×900 (LCG noise, contrast scale/bias, 3×3 low-pass blur, artifacts, ROI,
+  multi-line text, underline/caret, add/remove/move/update/shift_scroll/set_background/
+  to_pointer_world with default Stop + kill-corner zones); `OcrFrame.to_dict()` drops raw pixels /
+  text / secret-looking metadata keys and `canonical_digest()` applies `vision.apply_privacy_mask`
+  BEFORE hashing; `OcrEngine.read` fail-closed gates (opt-in, ACL, allowlist, frame, secure rects),
+  padded secure-rect masking (floor/ceil + 1 px → `SECRET_SENTINEL_FILL=0`) before digest/OCR/history,
+  overlapping-tile median adaptive binarization + polarity-agnostic flat-halo filter + blur fallback
+  + projection line/word/glyph segmentation (wide merged-blob split, pitch fallback) + 49-template
+  matching (top-3 per glyph, soft/IoU score, confidence formula) + calibrated glyph/word abstention
+  + 80-word pure-alpha UI lexicon tie-break (never digits/codes/abstained) + redacted secure words
+  counted as `secure_chars_read` (never echoed) + bounded history; pointer-grid handoff maps
+  non-abstained word/line bbox centers to 16×10 `PointerGrid` cell + nearest anchor → valid
+  `tide.pointer.action.v0` click (no raw x/y keys) only after validator, guardrails and explicit
+  SafeZone/secure-rect bbox overlap checks (`stop_zone_blocked`, `safe_zone_blocked`,
+  `disabled_target_blocked`, `kill_switch`, `secure_region_overlap`, `secure_target_blocked`,
+  `candidate_limit`); refused candidates never executable; `disk_writes=0`,
+  `privacy_leaks=0` primary; `no_privacy_mask_ablation` leaks > 0.  `MacOcrAdapter` lazy double
+  opt-in (`live=True` + `confirm_live_ocr=True`, injected `transport.capture()`/`recognize(frame)`
+  only; missing transport → `ocr_backend_unavailable`; no confirm → `live_confirmation_required`;
+  exceptions → `ocr_backend_failed`; never imports Vision/Quartz/ScreenCaptureKit or spawns
+  anything); read-only `probe_ocr` (specs only, OSError/ImportError-safe); offline CLI
+  `python -m tide.ocr probe | dry-run --app … [--opt-in] | read --scenario … [--mode …] | run --scenario … [--mode …]`.
+- Lazy `tide` exports for OCR schemas/classes/helpers + add-only read-only `probe_conductor()["ocr"]`
+  key wrapped in `try/except Exception`; no other conductor default/probe changed.
+- Locked **`tb-ocr-v0.1`** (`bench/ocr/`, **no `tasks.json`**, frozen 15-suite audit intact):
+  **30 scenarios × 8 slices** (single_word_labels 4, multi_line_dialog 4, noisy_and_low_contrast 4,
+  punctuation_digits_otp 4, scroll_and_window_move 4 two-step, secure_field_no_read 4,
+  blank_and_noise_abstain 3, safe_pointer_and_acl_refusal 3) × 34 steps × **5 arms**: **all 16
+  criteria + `all_true` true**, out **190,031 B** < 300 KB, deterministic CSV/JSONL.  Primary
+  `tide-ocr-v0`: word accuracy **1.0** (50/50), char accuracy **1.0** (0/307 edits), exact-field
+  accuracy **1.0** (34/34), blank/noise false text **0**, ECE **0.090592**, mean confidence
+  0.909408, privacy leaks **0**, secure chars read **0**, candidates **82** (all valid, rate 1.0),
+  refused candidates 2, safety violations **0**, safety refusal rate **1.0** (3/3), disk writes 0,
+  secrets leaked 0, deterministic true, max CPU **19,078,000 ns** (warm best-of-5
+  `time.process_time_ns`, GC paused, engine pipeline only; mean 10,183,067 ns).  Other arms:
+  raw-threshold word acc **0.56**, char 0.57329, exact 0.647059, ECE 0.050774, candidates 47;
+  downsample-nearest word acc **0.1**, char 0.716612, exact 0.264706, ECE 0.684733, safety
+  violations 1; no-lexicon word acc **0.98** (reads `SAVF` for degraded-E `SAVE`; noisy slice
+  0.8 vs primary 1.0), ECE 0.070592; no-privacy-mask-ablation privacy leaks **6400**, secure chars
+  read **46**, refused candidates 6, all other primary metrics 1.0/0.  Arm max CPU 19,214,000 ns.
+  Hashes/sizes: `summary.csv` 6,953 B
+  `cdc0901837c157673912cf51c515091c403cfb3860a5f17d823e53f10ba9b059`; `results.csv` 32,491 B
+  `9edaeb19ca91cb30fbeb62005ce107b8347b2f96b8d7ac01460af2da780c2ac5`; `traces.jsonl` 113,047 B
+  `77f85944d30964dd3358ee6c8b8789394600c07924e9a77794752eb8e18551a5`; `results.json` 37,540 B
+  `8c6708ec44100a54ccfdba23a679877eb0462d9360caa9e438d03d510d53a7d4`.
+- `tests/test_ocr.py` **78 tests, 0 skips** (~12.5 s); `examples/ocr_v0_demo.py --json` **7/7
+  `all_passed`** (`os_ocr_invoked=false`, `live_ocr_invoked=false`, `real_cursor_moved=false`,
+  `disk_writes=0`); Makefile `bench-ocr | ocr-demo | ocr-test`.  Docs:
+  [docs/OCR.md](OCR.md) · [bench/ocr/README.md](../bench/ocr/README.md).
+- **Honest limits:** synthetic 128×80 raster + fixed uppercase 5×7 bitmap font only — no VLM/
+  neural/proportional/lowercase OCR, no real Vision.framework/ScreenCaptureKit/Quartz/TCC/screen
+  capture, no live OCR backend (fake injected transport only in tests), no live cursor motion;
+  adaptive mask is tuned to this synthetic distribution (blur fallback verified on labels whose
+  fill is near background; strong fill/bg edges under blur can fragment halos); tiny lexicon
+  tie-break can only fire under its stated confidence/top-3 conditions; no training/calibration
+  fit.  Detailed limits in [docs/OCR.md](OCR.md).
+
 ## Round 23 — `tide-vision-v0` opt-in change-gated vision + locked `tb-vision-v0.1` (2026-12-19)
 
 **Additive, pure stdlib, offline synthetic 64×40 raster simulator only; `src/tide/protocol.py` and
