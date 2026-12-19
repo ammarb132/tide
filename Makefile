@@ -1,4 +1,4 @@
-.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check dataset-stream-intent train-stream-intent bench-stream-intent stream-intent-demo dataset-critic train-critic bench-critic critic-demo dataset-world train-world bench-world world-demo dataset-gate-v2 train-gate-v2 bench-gate-v2 gate-v2-demo dataset-flywheel flywheel-audit bench-flywheel flywheel-demo train-selector bench-select selector-demo
+.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check dataset-stream-intent train-stream-intent bench-stream-intent stream-intent-demo dataset-critic train-critic bench-critic critic-demo dataset-world train-world bench-world world-demo dataset-gate-v2 train-gate-v2 bench-gate-v2 gate-v2-demo dataset-flywheel flywheel-audit bench-flywheel flywheel-demo train-selector bench-select selector-demo dataset-d0 d0-audit d0-stats d0-demo bench-d0
 
 PYTHON ?= python3
 
@@ -154,3 +154,18 @@ bench-select:
 
 selector-demo:
 	PYTHONPATH=src $(PYTHON) examples/selector_v0_demo.py --json
+
+dataset-d0:
+	PYTHONPATH=src $(PYTHON) -m tide.generate_d0 --out data/d10_d0 --seed 0 --groups-per-cell 400 --chunk-size 500
+
+d0-audit:
+	PYTHONPATH=src $(PYTHON) -m tide.d0 audit --dir data/d10_d0
+
+d0-stats:
+	PYTHONPATH=src $(PYTHON) -m tide.d0 stats --dir data/d10_d0
+
+d0-demo:
+	PYTHONPATH=src $(PYTHON) examples/d0_corpus_demo.py --json
+
+bench-d0:
+	PYTHONPATH=src:. $(PYTHON) -m bench.d0.run --out bench/d0/out

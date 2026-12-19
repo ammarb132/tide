@@ -667,3 +667,46 @@ calibration).  It ranks/abstains only within the already-safe candidate pool.
 Details: `docs/SELECTOR.md`, `bench/select/README.md`,
 `models/tide-select-v0/MODEL_CARD.md`; tests `tests/test_selector.py` (30
 tests, 0 skips).
+
+---
+
+## Round 19 — scaled-out local D0 verified corpus `data/d10_d0`
+
+**Local synthetic milestone, additive, pure stdlib; no commit, no HF upload, no
+neural SFT.**  `src/tide/d0.py` defines `tide.d0.record.v0`,
+`tide.d0.pair.v0`, `tide.d0.manifest.v0`, lean `D0Record`/`D0Pair`, sharding,
+8 compact exports, `audit_d0_dir` and the
+`generate|verify|audit|stats|sample|export` CLI.  `src/tide/generate_d0.py`
+builds 9 slices × 3 worlds × 400 = **10,800** scenario groups
+(7,560/1,620/1,620 train/val/test_heldout) with fresh split-disjoint
+astronomical/mineral/botanical word banks (21,952 payload capacity per split),
+streaming 500-group chunks with validated checkpoint/resume, and real
+`TideSim` / `MultiAppWorld(latency_scale=0.0)` / `BrowserWorld(FakeBrowserTransport())`
+Ledger execution using the existing GateV1/GateV2/PlannerV1/CriticV0/
+WorldModelV0/VerifierV0/Speculator teachers (optional advisory selector;
+proposals on a 1-in-10 deterministic cadence; plan_l0 for all groups).
+
+Committed **`data/d10_d0`** exact counts: **19,560 records** = **10,800
+verified_positive** + 5,400 negative_failed + 1,080 abstention_safe + 1,080
+refusal_safety + 1,200 speculation_undone; **5,400 pairs**; 40 states;
+10,800 groups; **32,791,925 bytes** (≤35,000,000), largest file **4,259,133
+bytes** (<20,000,000), manifest SHA-256
+`946f158cb46ca8a1b37b9a9f866f8c324acc2a53f5f9640c5da3247aea31f2f4`,
+CARD.md SHA-256
+`cb7544f00daf0f0285b64f2537b11b2f10a3834f7c110954063cce6b216b9415`.
+Audit `ok=true`: privacy leaks/raw values 0, unsafe accepted 0, split overlaps 0,
+reference leakage 0 against all 10 pre-existing datasets (incl. d9 exports)
+and all 15 prior `bench/**/tasks.json` suites, replay 54/54 pass_rate 1.0 on
+fresh real Ledgers.  Existing `data/d0`–`d9_flywheel`, `models/*`, prior
+benchmarks and `../drift` untouched.  Locked **`tb-d0-v0.1`** (`bench/d0/`,
+6,189 B out) has 18 criteria all true, determinism small-subset, warm
+best-of-5 CPU replay latency best 1.351 ms (<50 ms), no wall-clock criterion;
+`examples/d0_corpus_demo.py --json` all_passed; `tests/test_d0.py` 17 tests,
+0 skips (~14.6 s).  Full card: [D0.md](D0.md).
+
+**Honest limits:** synthetic pure-stdlib simulator worlds and authored
+templates only — not live macOS AX, Chromium, microphone or real ASR; tiny
+local stdlib teachers only (no neural SFT/DPO/LoRA, no weights changed); the
+average lean record is 1,066 B rather than the aspirational 650–850 B target
+(total is still within the 35 MB cap); HF upload and neural SFT remain
+unchecked and out of scope for this round.

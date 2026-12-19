@@ -265,6 +265,21 @@ Tools: `trl`, `unsloth`, `vllm`, `mlx-lm`, `llama.cpp`, HF `datasets`, `lm-eval`
 
 **Exit:** ≥10k verified examples; D0 published; the generator reproduces it byte-for-byte with a seed.
 
+**Round-19 local status (2026-12-18):** the local `>= 10,000` ledger-verified
+D0 corpus **landed** at `data/d10_d0` — 19,560 lean records (10,800
+`verified_positive`), 5,400 pairs, 10,800 scenario groups, 32,791,925 bytes
+(total cap 35,000,000; largest file 4,259,133 bytes), manifest SHA-256
+`946f158cb46ca8a1b37b9a9f866f8c324acc2a53f5f9640c5da3247aea31f2f4`;
+audit zero split/reference/privacy leaks, 54/54 real-Ledger replay
+(`docs/D0.md`, locked `tb-d0-v0.1`).  This is a **synthetic local** corpus built
+from pure-stdlib simulator worlds and templates, not a real-desktop dataset.
+- [x] local D0 generator + seed-deterministic corpus + dataset card (landed
+  locally, `data/d10_d0`, 2026-12-18)
+- [ ] Hugging Face upload / D0 published externally — **unchecked**, out of
+  scope for Round 19
+- [ ] neural SFT (the `tide-plan-1.5b` / `4b` models below) — **unchecked**,
+  out of scope for Round 19
+
 ### P4 — First models (days 35–56)
 
 - `tide-gate` v0 (candidate scorer, CRF/classifier or small LM head) on the trace data.

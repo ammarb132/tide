@@ -36,6 +36,31 @@ Everything is JSON. There is no raw-coordinate action and no auto-submit. `type`
 `element_id` is revalidated against the live snapshot before dispatch. `verified:false` is a first-class
 result — an action that can't be read back is not a success.
 
+## Round 19 — local scaled-out verified D0 corpus `data/d10_d0` (2026-12-18)
+
+**Local synthetic milestone; pure stdlib, no commit, no HF upload, no neural SFT.**
+- `src/tide/d0.py` (schemas `tide.d0.record.v0` / `tide.d0.pair.v0` /
+  `tide.d0.manifest.v0`, lean `D0Record`/`D0Pair`, sharded writer/reader,
+  8 exports, `audit_d0_dir`, CLI) and `src/tide/generate_d0.py` (9 slices × 3
+  worlds × 400 = 10,800 groups, chunked checkpoint/resume, real Ledger replay,
+  split-disjoint word banks).
+- **`data/d10_d0`: 19,560 records** = 10,800 verified_positive + 5,400
+  negative_failed + 1,080 abstention_safe + 1,080 refusal_safety + 1,200
+  speculation_undone; **5,400 pairs**; 40 states; **32,791,925 bytes**
+  (≤35 MB; largest file 4,259,133 B <20 MB); manifest SHA-256
+  `946f158cb46ca8a1b37b9a9f866f8c324acc2a53f5f9640c5da3247aea31f2f4`;
+  CARD.md SHA-256
+  `cb7544f00daf0f0285b64f2537b11b2f10a3834f7c110954063cce6b216b9415`.
+- Audit: zero privacy/split/reference leaks vs all 10 prior datasets + 15 bench
+  task suites, zero unsafe accepted, replay 54/54 pass_rate 1.0. Locked
+  **`tb-d0-v0.1`** (`bench/d0/`) all 18 criteria true (out 6,189 B; warm
+  best-of-5 CPU replay latency 1.351 ms; determinism small subset);
+  `examples/d0_corpus_demo.py --json` all_passed; `tests/test_d0.py` 17 tests
+  0 skips (~14.6 s). Docs: [docs/D0.md](docs/D0.md).
+- Honest limits: synthetic template/world corpus, tiny local stdlib teachers,
+  average record 1,066 B (above the aspirational 650–850 B), no live
+  macOS/Chromium/ASR; **HF upload and neural SFT are still unchecked**.
+
 ## Round 18 — `tide-select-v0` calibrated preference selector + `tb-select-v0.1` (2026-12-18)
 
 **Additive, pure stdlib, default off, no commits.**

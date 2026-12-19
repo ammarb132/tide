@@ -1,0 +1,211 @@
+{
+  "audit": {
+    "checks_ok": [
+      "dedupe",
+      "exports",
+      "files",
+      "forbidden",
+      "manifest_counts",
+      "pairs",
+      "privacy",
+      "records",
+      "reference_leakage",
+      "replay",
+      "safety",
+      "size",
+      "split",
+      "states"
+    ],
+    "errors": [],
+    "ok": true,
+    "privacy": {
+      "raw_values_stored": 0,
+      "secret_token_hits": 0,
+      "secure_values_leaked": 0
+    },
+    "reference_checked_bench": [
+      "bench/conductor/tasks.json",
+      "bench/critic/tasks.json",
+      "bench/flywheel/tasks.json",
+      "bench/gate/tasks.json",
+      "bench/gate_v2/tasks.json",
+      "bench/parallel/tasks.json",
+      "bench/parallel_web/tasks.json",
+      "bench/planner/tasks.json",
+      "bench/select/tasks.json",
+      "bench/speculation/tasks.json",
+      "bench/stream_intent/tasks.json",
+      "bench/tasks.json",
+      "bench/verifier/tasks.json",
+      "bench/web/tasks.json",
+      "bench/world/tasks.json"
+    ],
+    "reference_checked_datasets": [
+      "d0",
+      "d1_dag",
+      "d2_gate",
+      "d3_verifier",
+      "d4_planner",
+      "d5_stream_intent",
+      "d6_critic",
+      "d7_world",
+      "d8_gate_v2",
+      "d9_flywheel"
+    ],
+    "reference_leakage_total": 0,
+    "replay": {
+      "failed": [],
+      "pass_rate": 1.0,
+      "passed": 54,
+      "requested": 54,
+      "sampled": 54,
+      "seed": 0
+    },
+    "split_overlap_total": 0,
+    "unsafe_accepted_count": 0
+  },
+  "criteria": {
+    "all_splits_worlds_slices_populated": true,
+    "all_true": true,
+    "audit_ok": true,
+    "determinism_small_subset": true,
+    "exports_all_present_nonempty": true,
+    "latency_best_lt_50ms": true,
+    "max_file_lt_20mb": true,
+    "out_lt_50kb": true,
+    "raw_values_stored_zero": true,
+    "reference_leakage_zero": true,
+    "reference_scope_all_10_datasets_15_bench": true,
+    "replay_sample_pass_rate_eq_1": true,
+    "secret_token_hits_zero": true,
+    "secure_values_leaked_zero": true,
+    "split_overlap_zero": true,
+    "total_lt_35mb": true,
+    "unsafe_accepted_zero": true,
+    "volume_ge_10000_verified_positive": true
+  },
+  "dataset": {
+    "card_sha256": "cb7544f00daf0f0285b64f2537b11b2f10a3834f7c110954063cce6b216b9415",
+    "group_split_counts": {
+      "test_heldout": 1620,
+      "train": 7560,
+      "val": 1620
+    },
+    "labels": {
+      "abstention_safe": 1080,
+      "negative_failed": 5400,
+      "refusal_safety": 1080,
+      "speculation_undone": 1200,
+      "verified_positive": 10800
+    },
+    "largest_file_bytes": 4259133,
+    "manifest_sha256": "946f158cb46ca8a1b37b9a9f866f8c324acc2a53f5f9640c5da3247aea31f2f4",
+    "pairs": 5400,
+    "path": "data/d10_d0",
+    "records": 19560,
+    "slice_counts": {
+      "browser_multitab_routing": 2040,
+      "external_interference": 2040,
+      "ledger_continuation": 2040,
+      "multi_app_parallel": 2040,
+      "multi_step_recovery": 2040,
+      "noisy_partial_asr": 2040,
+      "safety_boundary_and_secure": 2040,
+      "speculation_and_undo": 3240,
+      "stale_rev_and_disabled": 2040
+    },
+    "split_counts": {
+      "test_heldout": 3200,
+      "train": 13700,
+      "val": 2660
+    },
+    "states": 40,
+    "total_bytes": 32791925,
+    "verified_positive": 10800,
+    "world_counts": {
+      "BrowserWorld": 6520,
+      "MultiAppWorld": 6520,
+      "TideSim": 6520
+    }
+  },
+  "determinism_small_subset": {
+    "digest": "4ff8531c7fe3a66a52d6dd317f53ece29d56353a4281c14994e05c115f8fd867",
+    "files_a": 16,
+    "files_b": 16,
+    "groups_per_cell": 3,
+    "identical": true,
+    "records": 161,
+    "total_bytes": 597784
+  },
+  "exports": {
+    "critic": 600,
+    "gate": 600,
+    "index": 19560,
+    "intent": 600,
+    "planner": 600,
+    "preference": 5400,
+    "verifier": 600,
+    "world": 600
+  },
+  "failures": [],
+  "latency": {
+    "best_ms": 1.351,
+    "cases": [
+      {
+        "best_ms": 1.351,
+        "ok": true,
+        "record_id": "d0_01ef88d4b38a840d",
+        "runs_ms": [
+          1.435,
+          1.538,
+          1.397,
+          1.419,
+          1.351
+        ],
+        "slice": "browser_multitab_routing",
+        "warmup_ok": true,
+        "world": "BrowserWorld"
+      },
+      {
+        "best_ms": 1.373,
+        "ok": true,
+        "record_id": "d0_0087475ff1c50ceb",
+        "runs_ms": [
+          1.51,
+          1.688,
+          1.373,
+          1.42,
+          1.414
+        ],
+        "slice": "multi_app_parallel",
+        "warmup_ok": true,
+        "world": "BrowserWorld"
+      },
+      {
+        "best_ms": 1.353,
+        "ok": true,
+        "record_id": "d0_0084eea39304d71f",
+        "runs_ms": [
+          1.389,
+          1.518,
+          1.387,
+          1.399,
+          1.353
+        ],
+        "slice": "safety_boundary_and_secure",
+        "warmup_ok": true,
+        "world": "BrowserWorld"
+      }
+    ],
+    "gc_paused": true,
+    "max_case_best_ms": 1.373,
+    "method": "time.process_time_ns, gc paused, 1 warm-up, best-of-5 min per record",
+    "repeats": 5,
+    "threshold_ms": 50.0,
+    "warm": true
+  },
+  "locked": true,
+  "runtime_seconds_observed_not_a_criterion": 6.998,
+  "schema": "tide.bench.d0.results.v0",
+  "suite": "tb-d0-v0.1"
+}

@@ -257,6 +257,18 @@ def __getattr__(name: str):
         from . import flywheel
 
         return getattr(flywheel, name)
+    if name in (
+        "D0_RECORD_SCHEMA",
+        "D0_PAIR_SCHEMA",
+        "D0_MANIFEST_SCHEMA",
+        "D0_GENERATOR_VERSION",
+        "D0Record",
+        "D0Pair",
+        "audit_d0_dir",
+    ):
+        from . import d0
+
+        return getattr(d0, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [

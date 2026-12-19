@@ -1475,7 +1475,11 @@ def _walk_ref(obj: Any, instructions: list[str], ids: set[str], payload_tokens: 
 def _reference_files(root: Path) -> tuple[list[Path], list[Path]]:
     data_files: list[Path] = []
     for p in sorted((root / "data").glob("d*")):
-        if not p.is_dir() or p.name == "d9_flywheel":
+        if not p.is_dir() or p.name in ("d9_flywheel", "d10_d0"):
+            # d9 is audited separately by its own scope; d10_d0 is the later
+            # Round-19 corpus (its own reference audit covers d0..d9 + 15 bench
+            # suites).  Excluding it here keeps the frozen d9 manifest/CARD
+            # byte-reproducible without retroactively widening its audit.
             continue
         for f in sorted(p.rglob("*.jsonl")):
             data_files.append(f)

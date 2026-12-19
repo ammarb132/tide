@@ -14,6 +14,51 @@ round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-veri
 round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.0`), round-11 Tide Conductor
 (`tide.conductor`, `tb-conductor-v0.1`), and round-12 streaming partial intent (`tide-intent-v0`, `tb-stream-intent-v0.1`), round-16 gate-v2, round-17 flywheel, and round-18 preference selector (`tide-select-v0`, `tb-select-v0.1`; default off).
 
+## Round 19 — scaled-out local D0 verified corpus `data/d10_d0` (2026-12-18)
+
+**Additive, pure stdlib, local synthetic milestone; no commit.**
+- `src/tide/d0.py`: `tide.d0.record.v0` / `tide.d0.pair.v0` /
+  `tide.d0.manifest.v0` schemas (`D0_GENERATOR_VERSION="tide-d0-v0"`), lean
+  `D0Record`/`D0Pair`, deterministic sharded writer/reader
+  (`records/{split}_NNN.jsonl`, `pairs/{split}_NNN.jsonl`, deduplicated
+  `states.jsonl`, 8 `exports/*.jsonl`), `audit_d0_dir` and CLI
+  `generate|verify|audit|stats|sample|export`.
+- `src/tide/generate_d0.py`: 9 slices × 3 worlds × 400 groups = **10,800**
+  scenario groups, split 7,560/1,620/1,620 groups; streaming/chunked
+  (500-group chunks, 22 chunks) checkpoint/resume; fresh split-disjoint
+  astronomical/mineral/botanical word banks (28×28×28 = 21,952 payload capacity
+  per split); real Ledger replay per candidate with real GateV1/GateV2/
+  PlannerV1/CriticV0/WorldModelV0/VerifierV0/Speculator; teacher proposals on
+  a deterministic 1-in-10 cadence (10,800 plan_l0 evaluations).
+- **`data/d10_d0`** exact counts: **19,560** records = 10,800
+  `verified_positive` + 5,400 `negative_failed` + 1,080 `abstention_safe` +
+  1,080 `refusal_safety` + 1,200 `speculation_undone`; **5,400** pairs; **40**
+  dedup states; 10,800 scenario groups; every split/world/slice populated.
+  Total **32,791,925 bytes** (≤35,000,000), largest file **4,259,133 bytes**
+  (`records/train_000.jsonl`, <20,000,000), manifest SHA-256
+  `946f158cb46ca8a1b37b9a9f866f8c324acc2a53f5f9640c5da3247aea31f2f4`;
+  CARD.md SHA-256
+  `cb7544f00daf0f0285b64f2537b11b2f10a3834f7c110954063cce6b216b9415`.
+  Regeneration with seed 0 is byte-identical across different path lengths
+  (~54.6 s); `.chunks/` and `checkpoint.json` removed on clean finish.
+- Audit: `ok=true`, errors [], privacy secure/raw/secret-token leaks 0,
+  unsafe accepted 0, split overlaps 0, reference leakage 0 against all 10
+  pre-existing datasets (incl. d9 exports) + all 15 prior `bench/**/tasks.json`
+  suites, replay 54/54 (2 per slice×world) pass_rate 1.0 on fresh real Ledgers.
+  Inputs `data/d0`–`d9_flywheel`, `models/*`, prior `bench/*` suites and
+  `../drift` are byte-untouched.
+- Locked **`tb-d0-v0.1`** (`bench/d0/`, out 6,189 B <50 KB): 18 criteria all
+  true, determinism small-subset (groups_per_cell=3) byte-identical, warm
+  best-of-5 CPU replay latency best **1.351 ms** (<50 ms; GC paused, 1 warm-up,
+  no wall-clock criterion), run ~7.0 s. Offline demo
+  `examples/d0_corpus_demo.py --json` all_passed true. New
+  `tests/test_d0.py`: 17 tests, 0 skips, ~14.6 s.
+- **Honest limits:** synthetic pure-stdlib worlds/templates and tiny local
+  stdlib teachers only; no live macOS/Chromium/ASR, no human transcripts, no
+  neural training; average lean record 1,066 B vs aspirational 650–850 B target
+  (still inside the 35 MB cap). **HF upload and neural SFT remain unchecked
+  and out of scope.** See `docs/D0.md`.
+
 ## Round 18 — `tide-select-v0` + locked `tb-select-v0.1` (2026-12-18)
 
 **Additive, pure stdlib, default off, no commits.**
