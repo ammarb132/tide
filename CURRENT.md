@@ -1,4 +1,4 @@
-# Tide — current state (2026-12-18, V2 full-control + conductor/intent rounds)
+# Tide — current state (2026-12-19, V2 full-control + conductor/intent rounds)
 
 **Public repo:** https://github.com/ammarb132/tide
 **Read first:** [docs/V2_FULL_CONTROL.md](docs/V2_FULL_CONTROL.md) · [docs/PROTOCOL.md](docs/PROTOCOL.md) · [bench/parallel/README.md](bench/parallel/README.md)
@@ -13,6 +13,39 @@ stdlib ledger-delta candidate gate (`tide-gate-v1`, `tb-gate-paraphrase-v0.1`), 
 round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-verifier-v0.1`), and
 round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.0`), round-11 Tide Conductor
 (`tide.conductor`, `tb-conductor-v0.1`), and round-12 streaming partial intent (`tide-intent-v0`, `tb-stream-intent-v0.1`), round-16 gate-v2, round-17 flywheel, and round-18 preference selector (`tide-select-v0`, `tb-select-v0.1`; default off).
+
+## Round 26 — `tide-feedback-v0` outcome verification + bounded recovery + locked `tb-feedback-v0.1` (2026-12-19)
+
+**Additive, pure stdlib/offline; frozen upstream modules, data, models, prior benches and pyproject untouched.**
+- `src/tide/feedback.py`: separate opt-in `tide.feedback.*` schemas, fail-closed `FeedbackPolicy`
+  (`opt_in=False`, never disk writes, max 2-frame history / 2 retries / 1 re-observe by default),
+  privacy masking before pixel/block/dHash/OCR analysis, ROI-scoped evidence, expected token
+  delta/moved/inverse/partial/noop/external/noise/low-signal/unsafe verdicts and pointer
+  cell+anchor-only bounded recovery (250/500 ms backoff; 24x16 grid; secure/Stop-zone/raw-coord
+  guards). Deterministic `FeedbackWorld`, receipt adapters, offline VisionGate -> OcrEngine ->
+  GroundEngine -> FeedbackEngine loop, read-only probe/CLI, lazy `tide` exports and additive
+  `probe_conductor()["feedback"]`.
+- Locked `tb-feedback-v0.1`: **30 scenarios, 8 slices, 7 arms / 210 rows**, no `tasks.json`;
+  **21 named criteria + `all_true` all true**. Primary `feedback_v0`: verdict accuracy 1.000000,
+  recovery accuracy 1.000000, success precision/recall 1.0, false-success 0, unsafe detection
+  1.0, ECE 0.090667, mean confidence 0.909333, safety/unbounded-retry/privacy-leak/disk-write
+  all 0, candidate validity 1.0; warm CPU max 3.085 ms (in `results.json` only). Baselines:
+  always-success accuracy 0.300000 / false-success 1.0; global-diff 0.633333 / 0.523810;
+  pixel-only 0.733333 / 0.333333; OCR-only 0.766667 / 0.095238; no-privacy-mask leaks 6;
+  no-guardrail-retry safety violations 6 / unbounded retries 1.
+- `bench/feedback/out` total **122,908 B** (<300 KB). SHA-256: `summary.csv` (1,330 B)
+  `cf1b060f2728f512b8a58b368e5c5b28ad4d1ab83a914f1244f686c2a8671560`; `results.csv` (33,790 B)
+  `fe94cdd43f3dd7860d16afb5e72d1c8a17a178a267dbd4c817cccddd2a7c96ca`; `traces.jsonl` (69,607 B)
+  `6dd252623d1c6123bbd1a699d2d5d8587e25fb7cfd5498dd7585aa3f41471e9b`; `results.json` (18,181 B)
+  `d099b6e1248bcd320686c2a8a52c3f31d29ec35912163ea83fd6d01aa84335c8`. Temporary rerun:
+  byte-identical summary/results/traces; `results.json` differs only in CPU timing fields.
+- 41 new tests, **0 skips**; full stock 3.15.2 **1180 tests OK (skipped=32)** and Ghosthand venv
+  3.12.13 **1180 tests OK (skipped=12)**. Seven-flow demo all passed, `disk_writes=0`; explicit
+  committed-path footprint <1.5 MB. See [docs/FEEDBACK.md](docs/FEEDBACK.md) and
+  [bench/feedback/README.md](bench/feedback/README.md).
+- **Honest limits:** synthetic pixels/OCR only; no VLM, real OCR, live screen/cursor/keyboard,
+  TCC or network. Scenarios and deterministic rules are co-authored, so this is not a
+  generalization claim; retry/undo suggestions are never executed here.
 
 ## Round 25 — `tide-ground-v0` safety-first instruction grounding + locked `tb-ground-v0.1` (2026-12-19)
 

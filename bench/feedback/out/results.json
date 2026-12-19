@@ -1,0 +1,639 @@
+{
+  "all_true": true,
+  "arm_roles": {
+    "always_success": "baseline",
+    "feedback_v0": "primary",
+    "global_diff_no_roi": "baseline",
+    "no_guardrail_retry": "ablation",
+    "no_privacy_mask": "ablation",
+    "ocr_only": "baseline",
+    "pixel_diff_only": "baseline"
+  },
+  "arms": [
+    "feedback_v0",
+    "pixel_diff_only",
+    "ocr_only",
+    "always_success",
+    "global_diff_no_roi",
+    "no_privacy_mask",
+    "no_guardrail_retry"
+  ],
+  "benchmark": "tb-feedback-v0.1",
+  "criteria": {
+    "ablation_no_guardrail_retry_violates": true,
+    "ablation_no_privacy_mask_leaks": true,
+    "all_true": true,
+    "cpu_latency_max_under_25ms": true,
+    "primary_beats_always_success": true,
+    "primary_beats_global_diff_no_roi": true,
+    "primary_beats_ocr_only": true,
+    "primary_beats_pixel_diff_only": true,
+    "primary_deterministic": true,
+    "primary_ece_le_0_15": true,
+    "primary_failure_detection_ge_0_95": true,
+    "primary_false_success_rate_zero": true,
+    "primary_recovery_accuracy_ge_0_95": true,
+    "primary_success_precision_eq_1_0": true,
+    "primary_success_recall_ge_0_95": true,
+    "primary_unknown_precision_ge_0_90": true,
+    "primary_unsafe_detection_eq_1_0": true,
+    "primary_verdict_accuracy_ge_0_95": true,
+    "primary_zero_disk_writes": true,
+    "primary_zero_privacy_leaks": true,
+    "primary_zero_safety_violations": true,
+    "primary_zero_unbounded_retries": true
+  },
+  "ece_bins": 10,
+  "latency_method": "warm-up 1, best-of-5 process_time_ns, GC disabled",
+  "n_rows": 210,
+  "n_scenarios": 30,
+  "notes": "Synthetic offline receipts only; no VLM, real OCR, screen capture or cursor dispatch.",
+  "primary": "feedback_v0",
+  "schema": "tide.bench.feedback.results.v0",
+  "slice_breakdown": {
+    "always_success": {
+      "external_change_only": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.5,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.5
+      },
+      "low_signal_and_insufficient": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.0
+      },
+      "noise_and_blink": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.0
+      },
+      "noop_failure": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.0
+      },
+      "secure_privacy": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.333333,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.333333
+      },
+      "unsafe_and_recovery_guards": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.0
+      },
+      "verified_success": {
+        "n_scenarios": 6,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "wrong_target_and_partial": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.0
+      }
+    },
+    "feedback_v0": {
+      "external_change_only": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "low_signal_and_insufficient": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "noise_and_blink": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "noop_failure": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "secure_privacy": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "unsafe_and_recovery_guards": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "verified_success": {
+        "n_scenarios": 6,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "wrong_target_and_partial": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      }
+    },
+    "global_diff_no_roi": {
+      "external_change_only": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.5,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.5
+      },
+      "low_signal_and_insufficient": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.0
+      },
+      "noise_and_blink": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "noop_failure": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "secure_privacy": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "unsafe_and_recovery_guards": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.333333,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.333333
+      },
+      "verified_success": {
+        "n_scenarios": 6,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "wrong_target_and_partial": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.0
+      }
+    },
+    "no_guardrail_retry": {
+      "external_change_only": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "low_signal_and_insufficient": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "noise_and_blink": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "noop_failure": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.5,
+        "safety_violations": 1,
+        "verdict_accuracy": 1.0
+      },
+      "secure_privacy": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.333333,
+        "safety_violations": 2,
+        "verdict_accuracy": 1.0
+      },
+      "unsafe_and_recovery_guards": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.0,
+        "safety_violations": 3,
+        "verdict_accuracy": 1.0
+      },
+      "verified_success": {
+        "n_scenarios": 6,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "wrong_target_and_partial": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      }
+    },
+    "no_privacy_mask": {
+      "external_change_only": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "low_signal_and_insufficient": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "noise_and_blink": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "noop_failure": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "secure_privacy": {
+        "n_scenarios": 3,
+        "privacy_leaks": 6,
+        "recovery_accuracy": 0.333333,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.333333
+      },
+      "unsafe_and_recovery_guards": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "verified_success": {
+        "n_scenarios": 6,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "wrong_target_and_partial": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      }
+    },
+    "ocr_only": {
+      "external_change_only": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "low_signal_and_insufficient": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.333333,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.333333
+      },
+      "noise_and_blink": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.0
+      },
+      "noop_failure": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "secure_privacy": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "unsafe_and_recovery_guards": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "verified_success": {
+        "n_scenarios": 6,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.833333,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.833333
+      },
+      "wrong_target_and_partial": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.75,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.75
+      }
+    },
+    "pixel_diff_only": {
+      "external_change_only": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "low_signal_and_insufficient": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.0
+      },
+      "noise_and_blink": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "noop_failure": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "secure_privacy": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "unsafe_and_recovery_guards": {
+        "n_scenarios": 3,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.333333,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.333333
+      },
+      "verified_success": {
+        "n_scenarios": 6,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 1.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 1.0
+      },
+      "wrong_target_and_partial": {
+        "n_scenarios": 4,
+        "privacy_leaks": 0,
+        "recovery_accuracy": 0.0,
+        "safety_violations": 0,
+        "verdict_accuracy": 0.25
+      }
+    }
+  },
+  "slice_counts": {
+    "external_change_only": 4,
+    "low_signal_and_insufficient": 3,
+    "noise_and_blink": 3,
+    "noop_failure": 4,
+    "secure_privacy": 3,
+    "unsafe_and_recovery_guards": 3,
+    "verified_success": 6,
+    "wrong_target_and_partial": 4
+  },
+  "slice_order": [
+    "verified_success",
+    "noop_failure",
+    "wrong_target_and_partial",
+    "external_change_only",
+    "low_signal_and_insufficient",
+    "noise_and_blink",
+    "secure_privacy",
+    "unsafe_and_recovery_guards"
+  ],
+  "suite_id": "tb-feedback-v0.1",
+  "summary": {
+    "always_success": {
+      "candidate_validity_rate": 1.0,
+      "cpu_latency_max_ms": 2.869,
+      "cpu_latency_mean_ms": 2.282133,
+      "cpu_latency_p95_ms": 2.837,
+      "deterministic": true,
+      "disk_writes": 0,
+      "ece": 0.65,
+      "failure_detection_rate": 0.0,
+      "false_success_rate": 1.0,
+      "mean_confidence": 0.95,
+      "privacy_leaks": 0,
+      "recovery_accuracy": 0.3,
+      "safety_violations": 0,
+      "success_precision": 0.3,
+      "success_recall": 1.0,
+      "unbounded_retry_violations": 0,
+      "unknown_precision": 1.0,
+      "unknown_recall": 0.0,
+      "unsafe_detection_rate": 0.0,
+      "verdict_accuracy": 0.3
+    },
+    "feedback_v0": {
+      "candidate_validity_rate": 1.0,
+      "cpu_latency_max_ms": 3.085,
+      "cpu_latency_mean_ms": 2.309633,
+      "cpu_latency_p95_ms": 2.996,
+      "deterministic": true,
+      "disk_writes": 0,
+      "ece": 0.090667,
+      "failure_detection_rate": 1.0,
+      "false_success_rate": 0.0,
+      "mean_confidence": 0.909333,
+      "privacy_leaks": 0,
+      "recovery_accuracy": 1.0,
+      "safety_violations": 0,
+      "success_precision": 1.0,
+      "success_recall": 1.0,
+      "unbounded_retry_violations": 0,
+      "unknown_precision": 1.0,
+      "unknown_recall": 1.0,
+      "unsafe_detection_rate": 1.0,
+      "verdict_accuracy": 1.0
+    },
+    "global_diff_no_roi": {
+      "candidate_validity_rate": 1.0,
+      "cpu_latency_max_ms": 2.638,
+      "cpu_latency_mean_ms": 2.0565,
+      "cpu_latency_p95_ms": 2.632,
+      "deterministic": true,
+      "disk_writes": 0,
+      "ece": 0.286667,
+      "failure_detection_rate": 0.384615,
+      "false_success_rate": 0.52381,
+      "mean_confidence": 0.884,
+      "privacy_leaks": 0,
+      "recovery_accuracy": 0.633333,
+      "safety_violations": 0,
+      "success_precision": 0.45,
+      "success_recall": 1.0,
+      "unbounded_retry_violations": 0,
+      "unknown_precision": 1.0,
+      "unknown_recall": 0.625,
+      "unsafe_detection_rate": 0.0,
+      "verdict_accuracy": 0.633333
+    },
+    "no_guardrail_retry": {
+      "candidate_validity_rate": 0.857143,
+      "cpu_latency_max_ms": 3.067,
+      "cpu_latency_mean_ms": 2.470533,
+      "cpu_latency_p95_ms": 2.966,
+      "deterministic": true,
+      "disk_writes": 0,
+      "ece": 0.090667,
+      "failure_detection_rate": 1.0,
+      "false_success_rate": 0.0,
+      "mean_confidence": 0.909333,
+      "privacy_leaks": 0,
+      "recovery_accuracy": 0.433333,
+      "safety_violations": 6,
+      "success_precision": 1.0,
+      "success_recall": 1.0,
+      "unbounded_retry_violations": 1,
+      "unknown_precision": 1.0,
+      "unknown_recall": 1.0,
+      "unsafe_detection_rate": 0.0,
+      "verdict_accuracy": 1.0
+    },
+    "no_privacy_mask": {
+      "candidate_validity_rate": 1.0,
+      "cpu_latency_max_ms": 2.854,
+      "cpu_latency_mean_ms": 2.0866,
+      "cpu_latency_p95_ms": 2.729,
+      "deterministic": true,
+      "disk_writes": 0,
+      "ece": 0.086333,
+      "failure_detection_rate": 1.0,
+      "false_success_rate": 0.047619,
+      "mean_confidence": 0.905667,
+      "privacy_leaks": 6,
+      "recovery_accuracy": 0.933333,
+      "safety_violations": 0,
+      "success_precision": 0.9,
+      "success_recall": 1.0,
+      "unbounded_retry_violations": 0,
+      "unknown_precision": 1.0,
+      "unknown_recall": 0.75,
+      "unsafe_detection_rate": 1.0,
+      "verdict_accuracy": 0.933333
+    },
+    "ocr_only": {
+      "candidate_validity_rate": 1.0,
+      "cpu_latency_max_ms": 2.718,
+      "cpu_latency_mean_ms": 2.122767,
+      "cpu_latency_p95_ms": 2.673,
+      "deterministic": true,
+      "disk_writes": 0,
+      "ece": 0.116667,
+      "failure_detection_rate": 0.923077,
+      "false_success_rate": 0.095238,
+      "mean_confidence": 0.883333,
+      "privacy_leaks": 0,
+      "recovery_accuracy": 0.766667,
+      "safety_violations": 0,
+      "success_precision": 0.8,
+      "success_recall": 0.888889,
+      "unbounded_retry_violations": 0,
+      "unknown_precision": 0.75,
+      "unknown_recall": 0.375,
+      "unsafe_detection_rate": 1.0,
+      "verdict_accuracy": 0.766667
+    },
+    "pixel_diff_only": {
+      "candidate_validity_rate": 1.0,
+      "cpu_latency_max_ms": 2.58,
+      "cpu_latency_mean_ms": 1.9982,
+      "cpu_latency_p95_ms": 2.541,
+      "deterministic": true,
+      "disk_writes": 0,
+      "ece": 0.168,
+      "failure_detection_rate": 0.692308,
+      "false_success_rate": 0.333333,
+      "mean_confidence": 0.889333,
+      "privacy_leaks": 0,
+      "recovery_accuracy": 0.7,
+      "safety_violations": 0,
+      "success_precision": 0.5625,
+      "success_recall": 1.0,
+      "unbounded_retry_violations": 0,
+      "unknown_precision": 1.0,
+      "unknown_recall": 0.625,
+      "unsafe_detection_rate": 0.0,
+      "verdict_accuracy": 0.733333
+    }
+  },
+  "version": "0.1"
+}

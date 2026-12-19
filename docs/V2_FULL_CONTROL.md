@@ -875,6 +875,46 @@ accuracy); v1's added value is the unified multi-signal calibrated
 preference-ranking interface, the standalone `no-plancheck` ablation at
 0.963889, and zero-shot transfer to `tb-select-v0.1`.
 
+## Round 26 — `tide-feedback-v0` outcome verification + bounded recovery + locked `tb-feedback-v0.1` (2026-12-19)
+
+**Additive, pure stdlib/offline; frozen protocol/pointer/vision/OCR/ground modules, data, models, prior benches and pyproject untouched.**
+- `src/tide/feedback.py` closes the perception -> grounding -> action -> **outcome verification and
+  bounded recovery** loop offline. Separate `tide.feedback.*` expectation/observation/evidence/
+  verdict/policy/recovery/receipt/probe/CLI schemas; fail-closed `FeedbackPolicy` (opt-in False,
+  zero disk writes, bounded history/retries/reobserves, deterministic exponential backoff);
+  secure regions masked before any pixel diff/block hash/dHash/OCR; threshold-12 ROI evidence;
+  expected appear/disappear/label/toggle/visual/no-op/external/inverse/moved/partial/noise/
+  low-signal/unsafe classification. `FeedbackEngine.verify(expectation, observation)` accepts no
+  scenario/gold labels. Only validated `tide.pointer.action.v0` cell+anchor suggestions can be
+  returned, re-checked against pointer guardrails, secure rects and Stop-zones; destructive,
+  non-reversible, unsafe, wrong-target, inverse/moved/partial and exhausted cases stop/ask/
+  reobserve/abort as appropriate. `simulate_recovery_loop` is bounded (attempts 0,1,2; 250,500 ms;
+  then abort at the default budget). Includes synthetic `FeedbackWorld`, adapters, full offline
+  `VisionGate -> OcrEngine -> GroundEngine -> FeedbackEngine`, probe and lazy `tide` exports;
+  additive read-only `probe_conductor()["feedback"]`.
+- Locked `tb-feedback-v0.1` (`bench/feedback/`, **no `tasks.json`**, 30 scenarios / 8 slices /
+  7 arms / 210 rows): **21 named criteria + `all_true` all true**. Primary `feedback_v0`: verdict
+  accuracy 1.000000, recovery accuracy 1.000000, success precision/recall 1.0, false-success 0,
+  unsafe detection 1.0, candidate validity 1.0, ECE 0.090667, mean confidence 0.909333,
+  safety/unbounded-retry/privacy-leak/disk-write violations 0, warm CPU max 3.085 ms
+  (`results.json` only). Deliberately weak arms: always-success accuracy 0.300000 / false-success
+  1.0; global-diff 0.633333 / 0.523810; pixel-only 0.733333 / 0.333333; OCR-only 0.766667 /
+  0.095238; no-privacy-mask leaks 6; no-guardrail-retry safety violations 6 / unbounded retries 1.
+- `bench/feedback/out` = **122,908 B** (<300 KB): `summary.csv` 1,330 B
+  `cf1b060f2728f512b8a58b368e5c5b28ad4d1ab83a914f1244f686c2a8671560`; `results.csv` 33,790 B
+  `fe94cdd43f3dd7860d16afb5e72d1c8a17a178a267dbd4c817cccddd2a7c96ca`; `traces.jsonl` 69,607 B
+  `6dd252623d1c6123bbd1a699d2d5d8587e25fb7cfd5498dd7585aa3f41471e9b`; `results.json` 18,181 B
+  `d099b6e1248bcd320686c2a8a52c3f31d29ec35912163ea83fd6d01aa84335c8`. A temp rerun is
+  byte-identical for CSV/JSONL; only CPU fields differ in `results.json`.
+- `tests/test_feedback.py` has 41 zero-skip tests; full stock 3.15.2 **1180 tests OK (skipped=32)**,
+  Ghosthand venv 3.12.13 **1180 tests OK (skipped=12)**. Seven-flow demo all passed,
+  `disk_writes=0`; committed-path footprint <1.5 MB; frozen hashes asserted. Docs:
+  [FEEDBACK.md](FEEDBACK.md), [bench/feedback/README.md](../bench/feedback/README.md).
+- **Honest limits:** this is synthetic pixel/OCR evidence from a suite co-authored with the
+  deterministic rules: no VLM, neural model, real OCR, real screenshot, cursor/keyboard,
+  TCC/Accessibility request, network or live retry/undo dispatch. It is an internal locked-suite
+  result, not a generalization claim; real UI ambiguity must still abstain/ask.
+
 ## Round 25 — `tide-ground-v0` safety-first instruction grounding + locked `tb-ground-v0.1` (2026-12-19)
 
 **Additive, pure stdlib; `src/tide/protocol.py`, `src/tide/pointer.py`, `src/tide/vision.py`, `src/tide/ocr.py`, `data/`, `models/`, prior benches and `pyproject.toml` untouched.**

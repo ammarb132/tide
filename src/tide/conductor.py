@@ -402,6 +402,14 @@ def probe_conductor(source: str | Path | None = None) -> dict[str, Any]:
         ground = probe_ground()
     except Exception as e:
         ground = {"schema": "tide.ground.probe.v0", "ok": False, "error": f"{type(e).__name__}: {e}"}
+    try:
+        # Round 26: read-only feedback/verification capability report (never
+        # captures the screen, clicks, or writes a frame).
+        from .feedback import probe_feedback
+
+        feedback = probe_feedback()
+    except Exception as e:
+        feedback = {"schema": "tide.feedback.probe.v0", "ok": False, "error": f"{type(e).__name__}: {e}"}
     return {
         "schema": "tide.conductor.probe.v0",
         "ok": True,
@@ -421,6 +429,7 @@ def probe_conductor(source: str | Path | None = None) -> dict[str, Any]:
         "vision": vis,
         "ocr": ocr,
         "ground": ground,
+        "feedback": feedback,
     }
 
 
