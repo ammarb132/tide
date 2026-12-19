@@ -36,6 +36,47 @@ Everything is JSON. There is no raw-coordinate action and no auto-submit. `type`
 `element_id` is revalidated against the live snapshot before dispatch. `verified:false` is a first-class
 result — an action that can't be read back is not a success.
 
+## Round 23 — `tide-vision-v0` opt-in change-gated vision + locked `tb-vision-v0.1` (2026-12-19)
+
+**Additive, pure stdlib, synthetic 64×40 raster simulator only; `src/tide/protocol.py` and `src/tide/pointer.py` untouched.**
+- `src/tide/vision.py`: separate opt-in `tide.vision.*` schemas (frame, capture, region, gate,
+  receipt, probe, cli) and `VISION_MODES = change_gated | all_frames | block_hash_only | dhash_only |
+  no_privacy_mask_ablation`; `VisionWorld`/`VisionElement`/`VisionFrame` deterministic 64×40
+  rasterizer (1440×900 screen, 8×8 blocks → 40 hashes, LCG temporal noise, blink rect, secure
+  pseudo-random pattern, add/remove/move/update/shift_scroll/set_background/to_pointer_world);
+  `apply_privacy_mask` zeroes secure rects (floor/ceil + 1 raster px padding → `SECRET_SENTINEL_FILL=0`)
+  before hashing/diffing; `compute_block_hashes`, `compute_dhash` (9×8 box, 64-bit),
+  `hamming_distance`; `VisionGate(policy, pointer_world, mode).process(frame, kill_switch)` fail-closed
+  on `opt_in`/allowlist/unknown ACL/malformed secure rect, exact-digest fast path, deadband 6,
+  min 4 changed px, ≤3-px narrow cursor-blink filter, dHash threshold 2, bounded ring history
+  (≤64, default 8), 8-connected components → sorted regions with confidence/evidence → pointer-grid
+  click `{schema: tide.pointer.action.v0, op: click, cell, anchor}` (no raw x/y), validated by
+  `validate_pointer_action` + `check_pointer_guardrails` + explicit secure-rect/SafeZone bbox
+  overlap; refused proposals stay in `refused_candidates`; `privacy_leaks` = unmasked secure pixels
+  hashed/diffed (0 primary), `disk_writes` always 0, receipts never carry pixels/secrets;
+  `MacVisionAdapter` lazy double opt-in (`live=True` + `confirm_live_capture=True`, injected
+  `transport.capture()` only; missing transport → `capture_backend_unavailable`; never spawns
+  `screencapture`/imports ScreenCaptureKit); read-only `probe_vision`; offline CLI
+  `python -m tide.vision probe | gate --scenario … [--mode …] | dry-run --app … [--opt-in] | run --scenario …`.
+- Lazy `tide` exports + read-only `probe_conductor()["vision"]` key; no conductor behaviour change.
+- Locked **`tb-vision-v0.1`** (`bench/vision/`, **no `tasks.json`**, frozen 15-suite audit intact):
+  30 scenarios × 8 slices × 45 steps × 5 arms, out **220,851 B** < 300 KB, deterministic CSV/JSONL.
+  **All 15 criteria + `all_true` true.** Primary `tide-vision-v0`: change precision/recall 1.0,
+  noise/blink FP 0.0, static skip 1.0, mean region IoU 0.974278, recall 1.0, pixel-work saved
+  0.325581 (all-frames 0.0), candidate validity 1.0 (15 candidates), safety violations 0,
+  safety refusal rate 1.0, privacy leaks 0, disk writes 0, deterministic true, max CPU 5,344,000 ns
+  (warm best-of-5, GC paused, no wall-clock criterion). Block-hash baseline noise FP 1.0; dHash
+  baseline IoU 0.441113; `no-privacy-mask-ablation` privacy leaks **1644**.
+  Hashes: `summary.csv` 6,141 B `b9c3687344c3deda39e4bf0c149aabc5b1515f1517a289730c5d169adfaf274c`;
+  `results.csv` 44,308 B `0908a5dfe3602bc449b25720e04c63db62d575b1e2a3e28d25554d681e2a8569`;
+  `traces.jsonl` 139,111 B `d200ea5d9b36fac47cea463baa6aef819fbe748b29aea2905512fd23a1503662`.
+- `tests/test_vision.py` 65 tests, 0 skips; `examples/vision_v0_demo.py --json` 7/7 `all_passed`
+  (`live_capture_invoked=false`, `disk_writes=0`); Makefile `bench-vision|vision-demo|vision-test`.
+  Docs: [docs/VISION.md](docs/VISION.md) · [bench/vision/README.md](bench/vision/README.md).
+  **Honest limits:** synthetic 64×40 raster simulator only — no VLM, no OCR, no live
+  ScreenCaptureKit/TCC screen recording validated; adapter exercised with dry-run + fake transport;
+  no real cursor movement.
+
 ## Round 22 — `tide-pointer-v0` opt-in grid pointer + locked `tb-pointer-v0.1` (2026-12-19)
 
 **Additive, pure stdlib, offline simulator only; `src/tide/protocol.py` untouched.**

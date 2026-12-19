@@ -14,6 +14,38 @@ round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-veri
 round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.0`), round-11 Tide Conductor
 (`tide.conductor`, `tb-conductor-v0.1`), and round-12 streaming partial intent (`tide-intent-v0`, `tb-stream-intent-v0.1`), round-16 gate-v2, round-17 flywheel, and round-18 preference selector (`tide-select-v0`, `tb-select-v0.1`; default off).
 
+## Round 23 — `tide-vision-v0` opt-in change-gated vision + locked `tb-vision-v0.1` (2026-12-19)
+
+**Additive, pure stdlib, synthetic 64×40 raster simulator only; `src/tide/protocol.py` and `src/tide/pointer.py` untouched.**
+- `src/tide/vision.py`: separate `tide.vision.*` schemas; `VisionPolicy` (opt_in False, allowlist
+  empty, mask_secure_regions True, store_raw_frames False, max_history_frames 8 ≤ 64,
+  fail_closed_on_unknown_acl True, deadband 6, min 4 changed px, blink ≤3, dHash threshold 2);
+  deterministic `VisionWorld` 64×40 rasterizer over 1440×900 + LCG temporal noise / blink /
+  secure pattern; `apply_privacy_mask` (floor/ceil + 1 px padding → 0) before hashing/diffing;
+  block hashes ×40, 64-bit dHash, hamming; `VisionGate.process` fail-closed gates + exact-digest
+  fast path + 8-connected regions sorted with confidence/evidence + pointer-grid click proposals
+  (`tide.pointer.action.v0`, cell/anchor, no raw coords) checked by `validate_pointer_action`,
+  `check_pointer_guardrails` and explicit secure/SafeZone bbox overlap (refusals kept, never
+  executable); bounded history; receipts carry no pixels/secrets, `disk_writes=0`,
+  `privacy_leaks=0` primary. `MacVisionAdapter` lazy double opt-in (live + confirm, injected
+  transport only; no transport → `capture_backend_unavailable`; never spawns `screencapture`);
+  read-only `probe_vision`; offline CLI `probe|gate|dry-run|run`; lazy exports + conductor
+  `vision` probe key.
+- Locked **`tb-vision-v0.1`** (`bench/vision/`, no `tasks.json`; 30 scenarios × 8 slices × 45 steps
+  × 5 arms): **all 15 criteria + `all_true` true**, out **220,851 B** < 300 KB, deterministic
+  CSV/JSONL. Primary: precision/recall 1.0, noise/blink FP 0.0, static skip 1.0, mean region IoU
+  0.974278, region recall 1.0, pixel-work saved 0.325581 (all-frames 0.0), candidate valid 1.0
+  (15/15), safety violations 0, refusal rate 1.0, privacy leaks 0, disk writes 0, deterministic,
+  max CPU 5,344,000 ns. Block-hash noise FP 1.0; dHash IoU 0.441113; ablation leaks 1644.
+  Hashes: `summary.csv` 6,141 B
+  `b9c3687344c3deda39e4bf0c149aabc5b1515f1517a289730c5d169adfaf274c`, `results.csv` 44,308 B
+  `0908a5dfe3602bc449b25720e04c63db62d575b1e2a3e28d25554d681e2a8569`, `traces.jsonl`
+  139,111 B `d200ea5d9b36fac47cea463baa6aef819fbe748b29aea2905512fd23a1503662`.
+- `tests/test_vision.py` 65 tests, 0 skips; `examples/vision_v0_demo.py --json` all_passed true;
+  Makefile `bench-vision|vision-demo|vision-test`. **Honest limits:** synthetic simulator only —
+  no VLM/OCR, no live ScreenCaptureKit/TCC capture validated, no real cursor movement.
+  Details: [docs/VISION.md](docs/VISION.md) · [bench/vision/README.md](bench/vision/README.md).
+
 ## Round 22 — `tide-pointer-v0` opt-in grid pointer + locked `tb-pointer-v0.1` (2026-12-19)
 
 **Additive, pure stdlib, offline simulator only; `src/tide/protocol.py` untouched.**

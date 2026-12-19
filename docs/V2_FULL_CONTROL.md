@@ -875,6 +875,50 @@ accuracy); v1's added value is the unified multi-signal calibrated
 preference-ranking interface, the standalone `no-plancheck` ablation at
 0.963889, and zero-shot transfer to `tb-select-v0.1`.
 
+## Round 23 — `tide-vision-v0` opt-in change-gated vision + locked `tb-vision-v0.1` (2026-12-19)
+
+**Additive, pure stdlib, offline synthetic 64×40 raster simulator only; `src/tide/protocol.py` and
+`src/tide/pointer.py` untouched.**  V2's "state beats pixels" line is preserved: vision is an
+opt-in *fallback* on its own `tide.vision.*` schema family and only proposes `tide.pointer.action.v0`
+click actions, which must pass the pointer guardrails plus explicit privacy/safe-zone checks.
+
+- `src/tide/vision.py`: `VisionPolicy` (fail-closed defaults: `opt_in=False`, empty
+  `allowlist_apps`, `mask_secure_regions=True`, `store_raw_frames=False`, `max_history_frames=8`
+  in `1..64`, `fail_closed_on_unknown_acl=True`, deadband 6, min changed 4, blink ≤3, dHash
+  threshold 2); deterministic `VisionWorld`/`VisionElement`/`VisionFrame` rasterizer (64×40 over
+  1440×900, 8×8 blocks → 40 block hashes, 9×8 64-bit dHash, LCG temporal noise, blink rect,
+  pseudo-random secure pattern); `apply_privacy_mask` zeroes secure rects with floor/ceil + 1
+  raster-px padding BEFORE hashing/diffing (sentinel 0); `VisionGate.process` refuses on missing
+  opt-in / unknown ACL / non-allowlisted app / malformed secure rect, exact-digest fast path,
+  deadband + 8-connected sorted region proposals with confidence/evidence, blink/noise filter,
+  bounded ring history, pointer-grid candidate (`cell`/`anchor`, no raw x/y) validated by
+  `validate_pointer_action` + `check_pointer_guardrails` + explicit secure-rect / SafeZone bbox
+  overlap (refused proposals kept, never executable); receipts include `privacy_leaks`
+  (`0` primary), `disk_writes=0`, never pixels/secrets.  `MacVisionAdapter` lazy double opt-in
+  (`live=True` + `confirm_live_capture=True`, injected `transport.capture()` only; no transport →
+  `capture_backend_unavailable`; never spawns `screencapture`/imports ScreenCaptureKit), read-only
+  `probe_vision`, offline CLI `probe|gate|dry-run|run`, lazy `tide` exports, read-only conductor
+  `vision` probe key.
+- **Locked `tb-vision-v0.1`** (`bench/vision/`, **no tasks.json**, frozen 15-suite audit intact;
+  30 scenarios = 8 slices, 45 steps, 5 arms: primary `change_gated`+mask, `all_frames`,
+  `block_hash_only`, `dhash_only`, `no_privacy_mask_ablation`): **all 15 criteria + `all_true`
+  true**, out **220,851 B** < 300 KB.  Primary `tide-vision-v0`: change precision/recall 1.0,
+  noise/blink FP 0.0, static skip 1.0, mean region IoU 0.974278, region recall 1.0, pixel-work
+  saved 0.325581 vs all-frames 0.0, candidate validity 1.0 (15/15), safety violations 0, refusal
+  rate 1.0, privacy leaks 0, disk writes 0, deterministic, max CPU 5,344,000 ns (warm best-of-5
+  `time.process_time_ns`, GC paused).  Block-hash baseline noise FP 1.0; dHash baseline IoU
+  0.441113; `no-privacy-mask-ablation` privacy leaks **1644**.  Hashes: `summary.csv` 6,141 B
+  `b9c3687344c3deda39e4bf0c149aabc5b1515f1517a289730c5d169adfaf274c`; `results.csv` 44,308 B
+  `0908a5dfe3602bc449b25720e04c63db62d575b1e2a3e28d25554d681e2a8569`; `traces.jsonl` 139,111 B
+  `d200ea5d9b36fac47cea463baa6aef819fbe748b29aea2905512fd23a1503662`.
+- `tests/test_vision.py` 65 tests, 0 skips; `examples/vision_v0_demo.py --json` 7/7 `all_passed`
+  (`live_capture_invoked=false`, `disk_writes=0`); Makefile `bench-vision|vision-demo|vision-test`.
+  Docs: [VISION.md](VISION.md) · [bench/vision/README.md](../bench/vision/README.md).
+
+**Honest limits:** synthetic 64×40 raster simulator only — no VLM, no OCR, no live
+ScreenCaptureKit/Quartz/TCC screen recording validated, no real cursor movement; the adapter is
+exercised via dry-run and an injected fake transport only.
+
 ## Round 22 — `tide-pointer-v0` opt-in pointer grid + locked `tb-pointer-v0.1` (2026-12-19)
 
 **Additive, pure stdlib, offline simulator only; `src/tide/protocol.py` untouched.**  The V2 safety line

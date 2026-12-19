@@ -318,6 +318,33 @@ def __getattr__(name: str):
         from . import pointer
 
         return getattr(pointer, name)
+    if name in (
+        "VISION_FRAME_SCHEMA",
+        "VISION_CAPTURE_SCHEMA",
+        "VISION_REGION_SCHEMA",
+        "VISION_GATE_SCHEMA",
+        "VISION_RECEIPT_SCHEMA",
+        "VISION_PROBE_SCHEMA",
+        "VISION_CLI_SCHEMA",
+        "VISION_MODES",
+        "VisionPolicy",
+        "VisionElement",
+        "VisionFrame",
+        "VisionWorld",
+        "VisionRegion",
+        "VisionReceipt",
+        "VisionGate",
+        "MacVisionAdapter",
+        "validate_vision_policy",
+        "apply_privacy_mask",
+        "compute_block_hashes",
+        "compute_dhash",
+        "hamming_distance",
+        "probe_vision",
+    ):
+        from . import vision
+
+        return getattr(vision, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
@@ -520,4 +547,26 @@ __all__ = [
     "check_pointer_guardrails",
     "plan_trajectory",
     "probe_pointer",
+    "VISION_FRAME_SCHEMA",
+    "VISION_CAPTURE_SCHEMA",
+    "VISION_REGION_SCHEMA",
+    "VISION_GATE_SCHEMA",
+    "VISION_RECEIPT_SCHEMA",
+    "VISION_PROBE_SCHEMA",
+    "VISION_CLI_SCHEMA",
+    "VISION_MODES",
+    "VisionPolicy",
+    "VisionElement",
+    "VisionFrame",
+    "VisionWorld",
+    "VisionRegion",
+    "VisionReceipt",
+    "VisionGate",
+    "MacVisionAdapter",
+    "validate_vision_policy",
+    "apply_privacy_mask",
+    "compute_block_hashes",
+    "compute_dhash",
+    "hamming_distance",
+    "probe_vision",
 ]

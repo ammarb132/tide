@@ -381,6 +381,13 @@ def probe_conductor(source: str | Path | None = None) -> dict[str, Any]:
         pp = probe_pointer(source)
     except Exception as e:
         pp = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    try:
+        # Round 23: read-only vision capability report (never captures or prompts TCC).
+        from .vision import probe_vision
+
+        vis = probe_vision()
+    except Exception as e:
+        vis = {"schema": "tide.vision.probe.v0", "ok": False, "error": f"{type(e).__name__}: {e}"}
     return {
         "schema": "tide.conductor.probe.v0",
         "ok": True,
@@ -397,6 +404,7 @@ def probe_conductor(source: str | Path | None = None) -> dict[str, Any]:
         "macos_tts_disallowed": True,
         "builtin_tts_names_rejected": list(BUILTIN_TTS_NAMES),
         "pointer": pp,
+        "vision": vis,
     }
 
 
