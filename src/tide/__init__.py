@@ -290,6 +290,34 @@ def __getattr__(name: str):
         from . import d0
 
         return getattr(d0, name)
+    if name in (
+        "POINTER_ACTION_SCHEMA",
+        "POINTER_WORLD_SCHEMA",
+        "POINTER_RECEIPT_SCHEMA",
+        "POINTER_TRAJECTORY_SCHEMA",
+        "POINTER_PROBE_SCHEMA",
+        "POINTER_OPS",
+        "POINTER_PROFILES",
+        "POINTER_ANCHORS",
+        "SCROLL_DIRECTIONS",
+        "PointerGrid",
+        "SafeZone",
+        "PointerTarget",
+        "CursorState",
+        "PointerWorld",
+        "TrajectoryConfig",
+        "PointerTrajectory",
+        "PointerReceipt",
+        "PointerController",
+        "DriftPointerAdapter",
+        "validate_pointer_action",
+        "check_pointer_guardrails",
+        "plan_trajectory",
+        "probe_pointer",
+    ):
+        from . import pointer
+
+        return getattr(pointer, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
@@ -469,4 +497,27 @@ __all__ = [
     "PLANCHECK_SCHEMA",
     "load_plancheck",
     "DEFAULT_PLANCHECK_MODEL_PATH",
+    "POINTER_ACTION_SCHEMA",
+    "POINTER_WORLD_SCHEMA",
+    "POINTER_RECEIPT_SCHEMA",
+    "POINTER_TRAJECTORY_SCHEMA",
+    "POINTER_PROBE_SCHEMA",
+    "POINTER_OPS",
+    "POINTER_PROFILES",
+    "POINTER_ANCHORS",
+    "SCROLL_DIRECTIONS",
+    "PointerGrid",
+    "SafeZone",
+    "PointerTarget",
+    "CursorState",
+    "PointerWorld",
+    "TrajectoryConfig",
+    "PointerTrajectory",
+    "PointerReceipt",
+    "PointerController",
+    "DriftPointerAdapter",
+    "validate_pointer_action",
+    "check_pointer_guardrails",
+    "plan_trajectory",
+    "probe_pointer",
 ]

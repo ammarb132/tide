@@ -874,3 +874,58 @@ heuristic mapped to the first plan node, not a plan-level reranker.  On D0
 accuracy); v1's added value is the unified multi-signal calibrated
 preference-ranking interface, the standalone `no-plancheck` ablation at
 0.963889, and zero-shot transfer to `tb-select-v0.1`.
+
+## Round 22 — `tide-pointer-v0` opt-in pointer grid + locked `tb-pointer-v0.1` (2026-12-19)
+
+**Additive, pure stdlib, offline simulator only; `src/tide/protocol.py` untouched.**  The V2 safety line
+("no raw coordinates; only an element id from the current snapshot") is unchanged: pointer control is a
+**separate opt-in schema** `tide.pointer.action.v0`, never a relaxation of `tide.action.v0`.
+
+- `src/tide/pointer.py`: ops `move, click, double_click, right_click, drag, scroll`; addressing by
+  `cell` (`A1`..`P10` on `PointerGrid(1440, 900, 16, 10)`, anchors center/nw/ne/sw/se) or named
+  `landmark`; recursive refusal of `FORBIDDEN_COORD_KEYS` (`x, y, px, py, dx, dy, start_x, …`);
+  strict validator rejecting unknown keys, dual/missing sources, bad scroll amounts.
+  `PointerWorld` holds targets (`secure`, `disabled`, `draggable`, `scrollable`, counters), default
+  top-right Stop zone + kill corner (or custom `safe_zones`), `CursorState`, history, canonical
+  snapshot digest.  One authoritative `check_pointer_guardrails` (schema, bounds/unknown landmark,
+  Stop/kill/no-click/reserved zones incl. whole-drag refusal, secure/disabled target, kill switch /
+  physical mouse moved) is used by sim and adapter.
+- `TrajectoryConfig` defaults 48 px max step, 2400 px/s max speed, duration
+  `clamp(120+18*sqrt(dist),120,650)` ms extended only as needed to respect caps, 16 ms steps,
+  1.5 px landing tolerance, ≤14 px sine arc, bounded deterministic landing micro-correction.
+  Profiles `smooth_ease_out` (primary; cubic ease-out shape with cubic soft start, arc, correction),
+  `min_jerk`, `linear`, `teleport`, `overshoot_ablation`.  `PointerController` steps the trajectory and
+  pauses on `kill_switch` / physical-mouse interrupt before any click: `status=paused`,
+  `button_down` released, `dragging_id` cleared, zero click/drop after pause.
+- `DriftPointerAdapter` is **lazy double opt-in**: default `live=False` dry-run returns mapped
+  Drift descriptors (`smooth_move`, `click`, `double_click`, `right_click`, `drag_to`, `scroll`) with
+  zero transport/OS input; `live=True` without `confirm_live_pointer=True` refuses
+  (`live_confirmation_required`) without importing Drift; missing Drift/PyObjC fails closed
+  `drift_unavailable`.  `probe_pointer` is read-only and never instantiates.  No live cursor call
+  exists anywhere in tests, benchmark, demo or CLI.
+- CLI `python -m tide.pointer probe | plan --op click --cell H5 --profile smooth_ease_out |
+  dry-run --op drag --from-cell C3 --to-cell M8 | run --scenario landmark_click_primary` — all offline,
+  deterministic JSON.  `probe_conductor` gains a read-only `pointer` key.
+- **Locked `tb-pointer-v0.1`** (`bench/pointer/`, **no tasks.json**, frozen 15-suite audit intact;
+  30 scenarios = 8 slices: grid_move 4, landmark_click 5, double_right_click 4, drag_drop 4, scroll 3,
+  large_glide_correction 3, safety_refusals 5, kill_switch_pause 2; 6 arms): **all 15 criteria +
+  `all_true` true**, out **167,093 B** < 300 KB, deterministic across temp rerun.  Primary:
+  hit_rate 1.0, target error mean/max 0.0/0.0 px, click/drag/scroll accuracy 1.0,
+  safety_refusal_rate 1.0 / violations 0, kill_switch_clean_pause_rate 1.0, max step 38.119 px,
+  max speed 2,382.43 px/s, mean rms jerk 88,867.65 px/s³, mean smoothness 0.918741, mean overshoot
+  2.680 px, mean duration 664.96 ms, mean steps 41.56.  Linear baseline 795,376.60 / 0.579952;
+  teleport 210,889,037.35 / 0.015509; overshoot-ablation mean error 34.121 px / overshoot 35.477 px;
+  no-guardrails-ablation safety_violations 4.  Max CPU latency 392,000 ns (warm best-of-5
+  `time.process_time_ns`, GC paused, no wall-clock criterion).  File hashes: `summary.csv` 8,549 B
+  `b01716825ceca5a42bff9ed06d816c38c16a6077abdb85d1beed9fe9b956583c`; `results.csv` 31,211 B
+  `fc49a2b2f3664afcaaaa400fa8544112048047a40968585b1d0df06033aa9981`; `traces.jsonl` 90,764 B
+  `04ab4d921f8b947ee966213632a145f61492ee7ef0c5f5b5c2cf7a5447f800bc`.
+- `tests/test_pointer.py` 72 tests, 0 skips; optional read-only `tests/test_pointer_drift_contract.py`;
+  `examples/pointer_v0_demo.py --json` all_passed true; Makefile
+  `bench-pointer | pointer-demo | pointer-test`.  Docs: [POINTER.md](POINTER.md),
+  [bench/pointer/README.md](../bench/pointer/README.md).
+
+**Honest limits:** every number is from the deterministic `PointerWorld` simulator over synthetic
+targets; no live OS cursor movement, grid calibration, screenshot/VLM grounding or live Quartz posting
+was executed or verified.  The Drift adapter is exercised only via dry-run and an injected fake
+transport; live dispatch is double-opt-in and untested against the OS.

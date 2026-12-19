@@ -374,6 +374,13 @@ def probe_conductor(source: str | Path | None = None) -> dict[str, Any]:
         cp = chromium_probe()
     except Exception as e:
         cp = {"available": False, "error": f"{type(e).__name__}: {e}"}
+    try:
+        # Round 22: read-only pointer capability report (never imports OS input).
+        from .pointer import probe_pointer
+
+        pp = probe_pointer(source)
+    except Exception as e:
+        pp = {"ok": False, "error": f"{type(e).__name__}: {e}"}
     return {
         "schema": "tide.conductor.probe.v0",
         "ok": True,
@@ -389,6 +396,7 @@ def probe_conductor(source: str | Path | None = None) -> dict[str, Any]:
         "quiet_default": True,
         "macos_tts_disallowed": True,
         "builtin_tts_names_rejected": list(BUILTIN_TTS_NAMES),
+        "pointer": pp,
     }
 
 

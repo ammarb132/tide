@@ -36,6 +36,58 @@ Everything is JSON. There is no raw-coordinate action and no auto-submit. `type`
 `element_id` is revalidated against the live snapshot before dispatch. `verified:false` is a first-class
 result — an action that can't be read back is not a success.
 
+## Round 22 — `tide-pointer-v0` opt-in grid pointer + locked `tb-pointer-v0.1` (2026-12-19)
+
+**Additive, pure stdlib, offline simulator only; `src/tide/protocol.py` untouched.**
+- `src/tide/pointer.py`: separate opt-in schema `tide.pointer.action.v0` —
+  ops `move, click, double_click, right_click, drag, scroll`, addressing a
+  `cell` (`A1`..`P10` on a 1440×900 16×10 `PointerGrid`) or a named `landmark`;
+  `FORBIDDEN_COORD_KEYS` (`x, y, px, py, dx, dy, …`) rejected recursively.
+  `tide.action.v0` still refuses raw coordinates verbatim (both tested).
+  `PointerWorld` (targets, default Stop + kill-corner safe zones, cursor,
+  history, digest) and one authoritative `check_pointer_guardrails` shared by
+  sim + adapter: out-of-bounds, unknown landmark, Stop/kill/no-click/reserved
+  zones, secure target, disabled target, kill switch, physical mouse moved.
+  `TrajectoryConfig` defaults max_step 48 px, max_speed 2400 px/s, duration
+  clamp(120+18√dist, 120, 650) ms extended only to respect caps, dt 16 ms,
+  landing tolerance 1.5 px, arc ≤ 14 px. Profiles: `smooth_ease_out` (primary;
+  cubic ease-out shape with cubic soft start + sine arc + landing
+  micro-correction), `min_jerk`, `linear`, `teleport`, `overshoot_ablation`.
+  `PointerController` pauses on `kill_switch` / `interrupt_at_step`
+  (status `paused`, `button_down` released, zero click/drop after pause).
+  `DriftPointerAdapter` lazy double opt-in: `live=False` dry-run returns mapped
+  `smooth_move/click/double_click/right_click/drag_to/scroll` descriptors with
+  zero transport/OS input; `live=True` without `confirm_live_pointer=True`
+  refuses (`live_confirmation_required`) without importing Drift; missing
+  Drift/PyObjC fails closed (`drift_unavailable`). `probe_pointer` is read-only.
+- CLI: `python -m tide.pointer probe | plan --op click --cell H5 | dry-run --op
+  drag --from-cell C3 --to-cell M8 | run --scenario landmark_click_primary`
+  (all offline, deterministic JSON).
+- Locked **`tb-pointer-v0.1`** (`bench/pointer/`, **no `tasks.json`**; frozen
+  15-suite audit intact): 30 scenarios × 8 slices × 6 arms. Committed results:
+  **all 15 criteria + `all_true` true**, out **167,093 B** < 300 KB.
+  Primary `tide-pointer-v0`: hit_rate 1.0, mean/max target error 0.0/0.0 px,
+  click/drag/scroll accuracy 1.0, safety_refusal_rate 1.0, safety_violations
+  0, kill_switch_clean_pause 1.0, max step 38.119 px, max speed 2,382.43 px/s,
+  mean rms jerk 88,867.65 px/s³, smoothness 0.918741, mean overshoot 2.680 px,
+  mean duration 664.96 ms, mean steps 41.56. Baselines: linear rms jerk
+  795,376.60 / smoothness 0.579952; teleport 210,889,037.35 / 0.015509.
+  `overshoot-ablation` mean error 34.121 px / overshoot 35.477 px;
+  `no-guardrails-ablation` safety_violations **4**. Max CPU latency 392,000 ns
+  (warm best-of-5 per scenario, `time.process_time_ns`, GC paused, no
+  wall-clock criterion). Deterministic files: `summary.csv` 8,549 B sha256
+  `b01716825ceca5a42bff9ed06d816c38c16a6077abdb85d1beed9fe9b956583c`,
+  `results.csv` 31,211 B sha256
+  `fc49a2b2f3664afcaaaa400fa8544112048047a40968585b1d0df06033aa9981`,
+  `traces.jsonl` 90,764 B sha256
+  `04ab4d921f8b947ee966213632a145f61492ee7ef0c5f5b5c2cf7a5447f800bc`.
+- `tests/test_pointer.py` 72 tests, 0 skips; optional read-only
+  `tests/test_pointer_drift_contract.py`; `examples/pointer_v0_demo.py --json`
+  `all_passed=true`; Makefile `bench-pointer|pointer-demo|pointer-test`.
+  Conductor probe adds read-only `pointer` key. **Honest limits:** simulator
+  only — no live OS cursor movement executed or verified. Details:
+  [docs/POINTER.md](docs/POINTER.md) · [bench/pointer/README.md](bench/pointer/README.md).
+
 ## Round 19 — local scaled-out verified D0 corpus `data/d10_d0` (2026-12-18)
 
 **Local synthetic milestone; pure stdlib, no commit, no HF upload, no neural SFT.**

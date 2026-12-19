@@ -14,6 +14,47 @@ round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-veri
 round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.0`), round-11 Tide Conductor
 (`tide.conductor`, `tb-conductor-v0.1`), and round-12 streaming partial intent (`tide-intent-v0`, `tb-stream-intent-v0.1`), round-16 gate-v2, round-17 flywheel, and round-18 preference selector (`tide-select-v0`, `tb-select-v0.1`; default off).
 
+## Round 22 — `tide-pointer-v0` opt-in grid pointer + locked `tb-pointer-v0.1` (2026-12-19)
+
+**Additive, pure stdlib, offline simulator only; `src/tide/protocol.py` untouched.**
+- `src/tide/pointer.py`: separate `tide.pointer.action.v0` schema (`move, click,
+  double_click, right_click, drag, scroll`; `cell`/`landmark` addressing,
+  recursive `FORBIDDEN_COORD_KEYS` refusal), `PointerGrid` 16×10 over
+  1440×900 (`A1`..`P10`, anchor points), `PointerWorld` (targets, default
+  Stop + kill-corner safe zones, cursor, history, snapshot digest),
+  authoritative `check_pointer_guardrails` (bounds/landmark, safe zones,
+  secure/disabled targets, kill switch/physical mouse), trajectory planner
+  (`smooth_ease_out` primary, `min_jerk`, `linear`, `teleport`,
+  `overshoot_ablation`; caps 48 px / 2400 px/s, landing tolerance 1.5 px),
+  `PointerController` (mid-flight pause releases button, zero click/drop),
+  lazy double-opt-in `DriftPointerAdapter` (`live=False` dry-run; `live=True`
+  needs `confirm_live_pointer=True`; missing Drift/PyObjC fails closed
+  `drift_unavailable`), read-only `probe_pointer`.
+- Locked **`tb-pointer-v0.1`** (`bench/pointer/`, no `tasks.json`; 30 scenarios
+  × 8 slices × 6 arms): all 15 criteria + `all_true` = **true**; out
+  **167,093 B** < 300 KB. Primary: hit_rate 1.0, target error mean/max
+  0.0/0.0 px, click/drag/scroll accuracy 1.0, safety_refusal_rate 1.0,
+  safety_violations 0, kill_switch_clean_pause 1.0, max step 38.119 px,
+  max speed 2,382.43 px/s, mean rms jerk 88,867.65 px/s³, smoothness 0.918741,
+  mean overshoot 2.680 px, mean duration 664.96 ms, mean steps 41.56.
+  Linear baseline rms jerk 795,376.60 / smoothness 0.579952; teleport
+  210,889,037.35 / 0.015509; overshoot-ablation mean error 34.121 px /
+  overshoot 35.477 px; no-guardrails-ablation safety_violations 4. Max CPU
+  latency 392,000 ns (warm best-of-5 `time.process_time_ns`, GC paused).
+  Deterministic CSV/JSONL hashes: `summary.csv` 8,549 B
+  `b01716825ceca5a42bff9ed06d816c38c16a6077abdb85d1beed9fe9b956583c`,
+  `results.csv` 31,211 B
+  `fc49a2b2f3664afcaaaa400fa8544112048047a40968585b1d0df06033aa9981`,
+  `traces.jsonl` 90,764 B
+  `04ab4d921f8b947ee966213632a145f61492ee7ef0c5f5b5c2cf7a5447f800bc`.
+- CLI: `python -m tide.pointer probe|plan|dry-run|run` (all offline);
+  `tests/test_pointer.py` 72 tests, 0 skips; optional read-only
+  `tests/test_pointer_drift_contract.py`; `examples/pointer_v0_demo.py --json`
+  all_passed true; Makefile `bench-pointer|pointer-demo|pointer-test`.
+  Conductor probe gains a read-only `pointer` key. **Honest limits:** simulator
+  only — no live OS cursor movement was executed or verified. Details:
+  [docs/POINTER.md](docs/POINTER.md) · [bench/pointer/README.md](bench/pointer/README.md).
+
 ## Round 21 — `tide-select-v1` D0-scaled preference selector + `tb-select-v1.0` (2026-12-18)
 
 **Additive, pure stdlib; Round 21 engineering round; default-off Conductor support.**
