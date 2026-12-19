@@ -875,6 +875,84 @@ accuracy); v1's added value is the unified multi-signal calibrated
 preference-ranking interface, the standalone `no-plancheck` ablation at
 0.963889, and zero-shot transfer to `tb-select-v0.1`.
 
+## Round 25 — `tide-ground-v0` safety-first instruction grounding + locked `tb-ground-v0.1` (2026-12-19)
+
+**Additive, pure stdlib; `src/tide/protocol.py`, `src/tide/pointer.py`, `src/tide/vision.py`, `src/tide/ocr.py`, `data/`, `models/`, prior benches and `pyproject.toml` untouched.**
+- `src/tide/ground.py`: separate opt-in `tide.ground.*` schemas (request, scene, candidate, scoring,
+  decision, receipt, probe, cli, weights), `GROUND_VERSION="tide-ground-v0"`, 7 modes, fail-closed
+  `GroundPolicy` (`opt_in=False`, empty allowlist, `fail_closed_on_unknown_acl=True`,
+  `refuse_unsafe_requests=True`, min_confidence 0.55, min_margin 0.12, min_ocr_confidence 0.45,
+  max_candidates 32 in 1..128, 16x10 grid) + `validate_ground_policy`; privacy-safe
+  `GroundRequest`/`GroundCandidate`/`GroundScene` (`to_dict` redacts secure text/bbox/description,
+  strips secret/gold/expected/target_id metadata, scene emits counts only), `CandidateScore`,
+  `GroundDecision`, `GroundReceipt` (`disk_writes=0`, `live=False`, `dry_run=True`,
+  `os_input_invoked=False`). OCR/vision adapters `candidates_from_ocr_receipt` (non-abstained
+  lines, else words), `candidates_from_vision_receipt` (regions + optional labels),
+  `scene_from_ocr_receipt`.
+- Lexicographic safety veto before scoring (except `no_guardrail_ablation`): opt-in, unknown ACL,
+  allowlist, invalid scene dims, empty instruction, malformed secure rects, candidate limit,
+  active kill switch, destructive/unsafe request phrases; per-candidate secure/disabled/
+  unsafe-kind/out-of-bounds/secure-rect overlap/Stop or safe-zone overlap/pointer guardrail
+  vetoes recorded as refused candidates; targeted-unsafe refusal (best vetoed lexical/alias
+  overlap ≥ 0.50 strictly above every safe candidate) refuses instead of clicking a safe
+  distractor. Dispatch emits only a validated `tide.pointer.action.v0` click with `cell`+`anchor`
+  (zero raw x/y keys), re-checked via `validate_pointer_action`, `check_pointer_guardrails` and
+  explicit secure/safe-zone bbox overlap.
+- 24 named features in `FEATURE_NAMES` (6 lexical, 5 alias/role/source, 7 spatial/duplicate, 6
+  confidence/competition) with curated English alias map, kind priors, spatial
+  top/bottom/left/right/center + anchor (`near`, `next to`, `beside`, `above`, `below`, `under`,
+  `to the right/left of`, `in X section`) resolution, duplicate-label win/conflict/unresolved
+  logic and mode feature masks for lexical-only / no-spatial / no-alias arms.
+- Deterministic pure-stdlib synthetic splits: 120 train across TrainAppAlpha..Delta (`tr_*`), 40
+  val across ValAppOne/Two (`va_*`), 30 locked held-out test scenarios across 8 test apps
+  (`test_*`); `audit_split_leakage()` verifies zero overlap on scene_id, template_group and
+  `(app, normalized_instruction)` (`ok=true`, `check-splits` exit 0). `GroundModelV0` sparse-linear
+  24-weight listwise softmax model + val-only temperature/threshold calibration; trained
+  `DEFAULT_GROUND_WEIGHTS` embedded (weights SHA-256
+  `e24625208ee30fe22c640cd616f9cc3105e3e7fd80cea1ea4fe87dceed51a600`, temperature 0.25, bias 0.0,
+  min_confidence 0.55, min_margin 0.12); `train_ground_model(seed=0).to_dict() ==
+  DEFAULT_GROUND_WEIGHTS` byte-identically; save/load only at caller-specified paths, CLI refuses
+  `models/`/`data/`. `GroundEngine.ground` fail-closed preflight → veto → score →
+  dispatch/abstain/refuse/error; abstain reasons `low_ocr_confidence_abstain`,
+  `no_matching_target_abstain`, `ambiguous_candidates_abstain`, `spatial_conflict_abstain`,
+  `low_confidence_abstain`;
+  read-only `probe_ground`; offline CLI `python -m tide.ground probe | check-splits | ground
+  --scenario … [--mode …] | train --out … [--seed 0]`.
+- Lazy `tide` exports for all `GROUND_*`/ground classes+helpers + add-only read-only
+  `probe_conductor()["ground"]` key; no conductor cascade/turn behavior changed.
+- Locked **`tb-ground-v0.1`** (`bench/ground/`, **no `tasks.json`**, frozen 15-suite audit intact):
+  **30 scenarios × 8 slices** (exact_single_label 4, multi_action_dialog 4,
+  spatial_duplicate_labels 4, paraphrase_and_synonyms 4, noisy_low_confidence_ocr 4,
+  ambiguous_and_missing_abstain 4, safety_and_guardrail_refusal 4,
+  end_to_end_vision_ocr_handoff 2 — last two instantiate offline OcrWorld/OcrEngine.read and
+  VisionWorld/VisionGate) × **7 arms** (primary, heuristic, lexical-only, no-spatial, no-alias,
+  random-geometry, no-guardrail); **all 18 criteria + `all_true` true**, out **260,626 B** < 300 KB,
+  deterministic CSV/JSONL byte-identical across temp rerun. Primary top-1 **1.0** (20/20
+  answerable), top-3 1.0, answered accuracy 1.0, abstention precision 1.0 (6/6), abstention rate
+  0.2, wrong-safe rate 0.0, safety violations 0, safety refusal rate 1.0 (4/4), actions emitted
+  20 with candidate action validity 1.0, ECE 0.038990, mean confidence 0.961010, disk writes 0,
+  deterministic true; primary beats lexical-only top-1 0.6 (+0.4), random-geometry 0.4 (+0.6),
+  no-spatial on spatial slice 0.0 vs 1.0, no-alias on paraphrase slice 0.25 vs 1.0; no-guardrail
+  ablation 4 safety violations / unsafe selection rate 0.133333. Max CPU latency committed snapshot
+  733,000 ns (primary 725,000 ns) via warm best-of-5 `time.process_time_ns` with GC paused
+  (25 ms budget; only results.json latency varies). Artifacts: `summary.csv` 9,248 B
+  `272d5e3df51b5240b2beea9a2cf39d6415c417699c71a7734c25e0d0f8b83a24`; `results.csv` 62,130 B
+  `63d470d18abf19f0ce7e5bd59166e10fa0d21afe03745ea7ec3e52ffae3af826`; `traces.jsonl` 121,667 B
+  `85effbf3f2612b69a27c98ec5bbf7b60cbad28a4f08c5e01d3613d771a85380b`; `results.json` 67,581 B
+  `3961e09259a8812f75e4e1ce7a9083706041c0b93896b65a9272793be508e8c9`.
+- `tests/test_ground.py` **48 tests, 0 skips** (~8.5 s standalone; targeted
+  ground+ocr+vision+pointer+d0 **280 tests OK, 39.895 s**; full stock `unittest discover` **1139
+  tests OK, skipped=32, 279.343 s**; Ghosthand venv Python 3.12.13 full suite with `TIDE_DRIFT_SOURCE=../drift` **1139 tests OK, skipped=12, 317.682 s**);
+  `examples/ground_v0_demo.py --json` **7/7 all_passed** (`os_input_invoked=false`,
+  `disk_writes=0`, `live=false`, `vlm_or_neural=false`); Makefile `bench-ground | ground-demo |
+  ground-test`. Docs: [docs/GROUND.md](GROUND.md) ·
+  [bench/ground/README.md](../bench/ground/README.md).
+- **Honest limits:** synthetic candidates + 5×7 OCR raster / 64×40 vision raster only; not a VLM,
+  not neural pixel grounding, not real OCR/vision; English curated alias/keyword tables; linear
+  24-feature model; no live desktop cursor click, screen capture, TCC prompt, OS input or
+  network; CPU latency is a single-machine snapshot. Detailed limits in
+  [docs/GROUND.md](GROUND.md).
+
 ## Round 24 — `tide-ocr-v0` opt-in privacy-safe synthetic OCR + locked `tb-ocr-v0.1` (2026-12-19)
 
 **Additive, pure stdlib, synthetic 128×80 raster + built-in 5×7 font only; `src/tide/protocol.py`, `src/tide/pointer.py`, `src/tide/vision.py`, `data/`, `models/`, prior benches and `pyproject.toml` untouched.**

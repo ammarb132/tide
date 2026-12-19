@@ -395,6 +395,13 @@ def probe_conductor(source: str | Path | None = None) -> dict[str, Any]:
         ocr = probe_ocr()
     except Exception as e:
         ocr = {"schema": "tide.ocr.probe.v0", "ok": False, "error": f"{type(e).__name__}: {e}"}
+    try:
+        # Round 25: read-only grounding capability report (never clicks or captures).
+        from .ground import probe_ground
+
+        ground = probe_ground()
+    except Exception as e:
+        ground = {"schema": "tide.ground.probe.v0", "ok": False, "error": f"{type(e).__name__}: {e}"}
     return {
         "schema": "tide.conductor.probe.v0",
         "ok": True,
@@ -413,6 +420,7 @@ def probe_conductor(source: str | Path | None = None) -> dict[str, Any]:
         "pointer": pp,
         "vision": vis,
         "ocr": ocr,
+        "ground": ground,
     }
 
 
