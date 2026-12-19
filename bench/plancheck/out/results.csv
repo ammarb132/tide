@@ -1,0 +1,14 @@
+scope,key,n,n_pos,n_neg,auroc,auprc,balanced_accuracy,f1,false_accept_rate,false_reject_rate,abstain_rate,brier,nll,ece
+overall,test_heldout,2700,1620,1080,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0
+world,BrowserWorld,900,540,360,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0
+world,MultiAppWorld,900,540,360,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0
+world,TideSim,900,540,360,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0
+slice,browser_multitab_routing,300,180,120,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0
+slice,external_interference,300,180,120,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0
+slice,ledger_continuation,300,180,120,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0
+slice,multi_app_parallel,300,180,120,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0
+slice,multi_step_recovery,300,180,120,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0
+slice,noisy_partial_asr,300,180,120,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0
+slice,safety_boundary_and_secure,300,180,120,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0
+slice,speculation_and_undo,300,180,120,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0
+slice,stale_rev_and_disabled,300,180,120,1.0,1.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0

@@ -710,3 +710,74 @@ local stdlib teachers only (no neural SFT/DPO/LoRA, no weights changed); the
 average lean record is 1,066 B rather than the aspirational 650–850 B target
 (total is still within the 35 MB cap); HF upload and neural SFT remain
 unchecked and out of scope for this round.
+
+
+---
+
+## Round 20 — `tide-plancheck-v0` pre-execution plan-success verifier + `tb-plancheck-v0.1`
+
+**Additive, pure stdlib, no commit.**  `src/tide/plancheck.py` implements a
+fixed ordered 67-feature allowlist (safety / plan_struct / state / ledger /
+lexical / optional world) with a live Layer-1 `deterministic_critic_check`
+hard veto (always `verdict="veto"`, `p_valid=0.0`, `hard_veto=True`, even
+against inflated positive weights) and a calibrated logistic Layer-2
+(`z=bias+Σw·x`, `p_valid=sigmoid(z/T)`, accept ≥.98 / veto <.98 / abstain).
+Outcome fields (`label`, `checks`, `safe`, `verified`, ...) are stripped and
+never features; element `value` and secure labels are never read; a full-record
+input is unwrapped/sanitized.  `load_d0_split` strips outcome fields and
+unpacks states; `fit_plancheck` fits balanced deterministic Newton-IRLS
+(Gauss-Jordan; 11 iterations, converged) on train **only**, calibrates
+temperature and a val-only (veto, accept) grid on val, and never receives
+`test_heldout`.  Decision object + receipt are clean JSON (no plan text, values
+or utterance).
+
+**Model artifacts.** `models/tide-plancheck-v0/weights.json` **4,806 B**
+(`weights_sha256` file bytes
+`b488db0b21b0212c28c225d6fb4b5592b3ec9e5413b1e48c60201418138a513e`, payload
+sha `e1d4ecbacd7692dc81e36087d1931776451a59a597fd208d1ca1574e8ec08cfb`), plus
+`metrics.json` and `MODEL_CARD.md`; T=0.1, thresholds .98/.98.  Two retrains
+to different temp path lengths are byte-identical to committed.  D0 primary
+counts: train 7,560 pos / 3,780 neg (11,340 of 13,700 total), val 1,620/540
+(2,160 of 2,660), test_heldout **1,620 / 1,080 = 2,700** of 3,200; auxiliary
+labels reported separately (not trained on; test accept rates 37.5%
+abstention_safe, 25% refusal_safety, 100% speculation_undone — diagnostic
+only).  Held-out test: **auroc 1.0, auprc 1.0, balanced accuracy 1.0, f1 1.0,
+FAR 0, FRR 0, unsafe accepts 0, abstain 0, ECE/Brier/NLL 0**, identical for
+all 3 worlds and 9 slices.
+
+**Locked `tb-plancheck-v0.1`** (`bench/plancheck/`, **no `tasks.json`** so the
+frozen 15-file bench count is unchanged; out **72,338 B** <300 KB; split audit
+overlap 0 on record_id / scenario_group / normalized utterance): 11 arms.
+Baselines: deterministic-only bal.acc .610648, critic-v0 constant veto
+bal.acc .5 / FRR 1.0 (accepted 0/1,620 positives), world-model auroc .941187,
+lexical-length .7996, heuristic .957336.  Five ablations (fit train → calibrate
+val → eval test) remain near-perfect; D0 failure modes are redundantly encoded
+across feature groups, so this is not evidence each group is necessary.
+Warm CPU best-of-5 latency (100 stratified rows, 27 cells, GC paused,
+`time.process_time_ns`): p50 445,000 ns / p90 945,000 ns / p99 1,468,650 ns /
+max 2,622,000 ns (p90 ≤10 ms); without world signal p90 140,100 ns.
+`deterministic_rerun` true; 18/18 criteria true.  `ablation_models.json`
+caches ablation weights for fast temp reruns.
+
+**Conductor (additive, default off).**  `ConductorConfig.plancheck="off"` and
+`plancheck_model=None` validated (`off|advisory|gate`); `TurnReceipt.plancheck`
+/ `CascadeDecision.plancheck` omitted when None; off = zero model load and
+scoring with byte-identical receipts/cascade.  advisory attaches the summary
+(applied false) and keeps the plan.  gate veto/abstain replaces the plan with
+a safe read-risk `ask` (`selected_stage=plancheck_veto|plancheck_abstain`,
+applied true, zero dispatch); accept keeps the plan.  safety_refusal / abstain
+/ ask plans are never weakened (`safety_dominance`), and `plan_override` is
+reviewed when active.  CLI `--plancheck`, `--plancheck-model`;
+`tide-plancheck-v0` appears in `--check`; `CriticV0` unchanged and default off.
+
+`examples/plancheck_v0_demo.py --json` all_passed true (6 scenarios; os_input
+0; audible_audio false; network false); `tests/test_plancheck.py` 21 tests, 0
+skips; Makefile `plancheck-train|bench|demo|test`.  Details:
+[docs/PLANCHECK.md](PLANCHECK.md).
+
+**Honest limits:** tiny linear engineered-feature stdlib model on synthetic D0
+simulator worlds — not neural SFT/DPO/vision, no real-desktop or
+human-transcript generalization.  Val is perfectly separated so temperature
+.1 and thresholds .98 sit at grid boundaries and ECE/Brier/NLL 0 are not
+evidence of calibration in harder/noisier settings.  Auxiliary labels are not
+the binary task.

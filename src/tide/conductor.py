@@ -51,6 +51,7 @@ from .selector import (
     PlanSelectorV0,
     check_candidate_guardrails,
 )
+from .plancheck import PLANCHECK_DECISION_SCHEMA, PLANCHECK_MODES, PLANCHECK_VERSION
 from .ledger import Ledger
 from .live import (
     DriftLedgerExecutor,
@@ -103,6 +104,7 @@ __all__ = [
     "TideConductor",
     "PlanSelectorV0",
     "SELECTOR_MODES",
+    "PLANCHECK_MODES",
     "main",
 ]
 
@@ -116,6 +118,7 @@ _MODELS = (
     ("tide-critic-v0", "models/tide-critic-v0/weights.json"),
     ("tide-world-v0", "models/tide-world-v0/weights.json"),
     ("tide-select-v0", "models/tide-select-v0/weights.json"),
+    ("tide-plancheck-v0", "models/tide-plancheck-v0/weights.json"),
 )
 # Hard policy: local neural TTS only.  These are never spoken by Tide.
 BUILTIN_TTS_NAMES = ("say", "macos", "mac_say", "nsspeech", "avspeech", "system")
@@ -182,6 +185,9 @@ class ConductorConfig:
     # Round 18 additive: calibrated preference selector (default off; zero work)
     selector: str = "off"
     selector_model: str | None = None
+    # Round 20 additive: pre-execution plancheck verifier (default off, zero work)
+    plancheck: str = "off"
+    plancheck_model: str | None = None
     profile: str | None = None
 
     def __getitem__(self, key: str) -> Any:
@@ -244,6 +250,14 @@ class ConductorConfig:
             if not isinstance(self.selector_model, (str, os.PathLike)):
                 raise ValueError("selector_model must be a path string or None")
             object.__setattr__(self, "selector_model", os.fspath(self.selector_model))
+        pc = _norm_speak(self.plancheck)
+        if pc not in PLANCHECK_MODES:
+            raise ValueError(f"plancheck must be one of {', '.join(PLANCHECK_MODES)}")
+        object.__setattr__(self, "plancheck", pc)
+        if self.plancheck_model is not None:
+            if not isinstance(self.plancheck_model, (str, os.PathLike)):
+                raise ValueError("plancheck_model must be a path string or None")
+            object.__setattr__(self, "plancheck_model", os.fspath(self.plancheck_model))
 
 
 _PROFILE_SPECS: dict[str, dict[str, Any]] = {
@@ -383,6 +397,8 @@ class CascadeDecision:
     world_model: dict | None = None
     # Round 18 additive: preference-selector summary (omitted when None).
     selector: dict | None = None
+    # Round 20 additive: pre-execution plancheck summary (omitted when None).
+    plancheck: dict | None = None
 
     def to_dict(self) -> dict:
         out = {
@@ -405,6 +421,8 @@ class CascadeDecision:
             out["world_model"] = copy.deepcopy(self.world_model)
         if self.selector is not None:
             out["selector"] = copy.deepcopy(self.selector)
+        if self.plancheck is not None:
+            out["plancheck"] = copy.deepcopy(self.plancheck)
         return out
 
 
@@ -505,7 +523,8 @@ class ConductorCascade:
                  gate_fastpath_min_conf: float = 0.75,
                  critic_mode: str = "off", critic=None,
                  world_model=None, world_model_mode: str = "off",
-                 selector_mode: str = "off", selector=None):
+                 selector_mode: str = "off", selector=None,
+                 plancheck_mode: str = "off", plancheck=None):
         if critic_mode not in CRITIC_MODES:
             raise ValueError(f"critic_mode must be one of {', '.join(CRITIC_MODES)}")
         if critic_mode != "off" and critic is None:
@@ -526,6 +545,13 @@ class ConductorCascade:
         self.world_model_mode = wm_mode
         self.selector_mode = sel_mode
         self.selector = selector
+        pc_mode = str(plancheck_mode or "off").strip().lower()
+        if pc_mode not in PLANCHECK_MODES:
+            raise ValueError(f"plancheck_mode must be one of {', '.join(PLANCHECK_MODES)}")
+        if pc_mode != "off" and plancheck is None:
+            raise ValueError("plancheck mode requires a loaded PlanCheckV0 model")
+        self.plancheck_mode = pc_mode
+        self.plancheck = plancheck
 
     def _planner_v1(self) -> bool:
         pl = self.planner
@@ -560,7 +586,8 @@ class ConductorCascade:
 
         def finish(plan: dict, source: str, stage: str, reason: str, **kw: Any) -> CascadeDecision:
             def _finalize(dec: CascadeDecision) -> CascadeDecision:
-                return self._selector_postprocess(dec, state, text, ctx, candidate_pool)
+                dec = self._selector_postprocess(dec, state, text, ctx, candidate_pool)
+                return self._plancheck_postprocess(dec, state, text, ctx, rev)
             wm_meta = kw.pop("world_model", None)
             wm_mode = self.world_model_mode if self.world_model is not None else "off"
 
@@ -1042,6 +1069,86 @@ class ConductorCascade:
         dec.selector = summary
         return dec
 
+    # -- Round 20 pre-execution plancheck (default off; zero work) ----------
+    def _plancheck_postprocess(self, dec: CascadeDecision, state: Any, text: str,
+                               ctx: Any, rev: Any = None) -> CascadeDecision:
+        """Attach/apply the learned plancheck after selector/safety dominance.
+
+        ``off`` returns immediately (zero scoring, ``plancheck`` stays None).
+        Safety refusals and abstain/ask plans are never weakened: they get an
+        applied=False ``safety_dominance`` summary.  In advisory mode the
+        decision summary is attached and the plan is unchanged.  In gate mode a
+        veto/abstain replaces the plan with a safe read-risk ``ask`` plan (zero
+        dispatch) while an accept keeps the plan unchanged.
+        """
+        mode = self.plancheck_mode
+        if mode == "off":
+            return dec
+        stage = str(getattr(dec, "selected_stage", "") or "")
+        try:
+            askish = bool(is_safe_ask_plan(dec.plan)) or _is_ask_only(dec.plan)
+        except Exception:
+            askish = False
+        if stage in ("safety_refusal", "abstain") or askish:
+            if stage == "safety_refusal" or "veto" in stage:
+                v = "veto"
+            else:
+                v = "abstain"
+            dec.plancheck = {
+                "schema": PLANCHECK_DECISION_SCHEMA,
+                "mode": mode, "applied": False, "reason": "safety_dominance",
+                "verdict": v, "hard_veto": stage == "safety_refusal",
+                "model_version": PLANCHECK_VERSION,
+            }
+            return dec
+        obj = self.plancheck
+        if obj is None:
+            dec.plancheck = {
+                "schema": PLANCHECK_DECISION_SCHEMA, "mode": mode,
+                "applied": False, "reason": "plancheck_unavailable",
+                "verdict": "abstain", "model_version": PLANCHECK_VERSION,
+            }
+            return dec
+        try:
+            d = obj.review(dec.plan, state, ledger_ctx=ctx, utterance=text,
+                           world_model=self.world_model)
+        except Exception as exc:
+            dec.plancheck = {
+                "schema": PLANCHECK_DECISION_SCHEMA, "mode": mode,
+                "applied": False, "reason": f"plancheck_error:{type(exc).__name__}",
+                "verdict": "abstain", "model_version": PLANCHECK_VERSION,
+            }
+            return dec
+        summary = d.to_dict()
+        summary["mode"] = mode
+        if mode == "advisory":
+            summary["applied"] = False
+            dec.plancheck = summary
+            return dec
+        if d.verdict == "accept":
+            summary["applied"] = False
+            dec.plancheck = summary
+            return dec
+        v = d.verdict if d.verdict in ("veto", "abstain") else "abstain"
+        q = (f"I paused before running that plan (plancheck {v}: {d.reason}). "
+             "Could you confirm or clarify what you want?")
+        notes = f"plancheck_{v}:{d.reason}"
+        try:
+            ask = _safe_ask(q, rev=(None if rev is None else int(rev)), notes=notes)
+        except Exception:
+            summary["applied"] = False
+            dec.plancheck = summary
+            return dec
+        src = f"plancheck_{v}"
+        ask["planner_source"] = src
+        summary["applied"] = True
+        dec.plan = ask
+        dec.planner_source = src
+        dec.selected_stage = src
+        dec.reason = str(d.reason)
+        dec.plancheck = summary
+        return dec
+
     def _world_payload(self, state: Any, plan: Any, ctx: Any, *,
                        mode: str | None = None, meta: dict[str, Any] | None = None) -> dict | None:
         """Compact, JSON-safe world-model receipt payload (never raises)."""
@@ -1499,7 +1606,8 @@ class TideConductor(_LiveSessionBase):
                  stream_intent: Any = None,
                  world_model: Any = None,
                  flywheel_recorder: Any = None,
-                 selector: Any = None):
+                 selector: Any = None,
+                 plancheck: Any = None):
         cfg = config if config is not None else profile_config(DEFAULT_PROFILE)
         if not isinstance(cfg, ConductorConfig):
             raise TypeError("config must be a ConductorConfig")
@@ -1684,12 +1792,24 @@ class TideConductor(_LiveSessionBase):
                 selector_obj = PlanSelectorV0.load(
                     _model_path(cfg.selector_model, "models/tide-select-v0/weights.json"))
         self._selector_obj = selector_obj
+        # Round 20 additive pre-execution plancheck (default off: zero load /
+        # zero scoring).  Loaded only when config.plancheck != "off".
+        plancheck_obj: Any = None
+        if cfg.plancheck != "off":
+            if plancheck is not None:
+                plancheck_obj = plancheck
+            else:
+                from .plancheck import PlanCheckV0
+                plancheck_obj = PlanCheckV0.load(
+                    _model_path(cfg.plancheck_model, "models/tide-plancheck-v0/weights.json"))
+        self._plancheck_obj = plancheck_obj
         self.cascade = ConductorCascade(
             gate=gate, planner=planner, l0_enabled=bool(cfg.l0_enabled),
             gate_fastpath_min_conf=float(cfg.gate_fastpath_min_conf),
             critic_mode=cfg.critic, critic=critic_obj,
             world_model=world_model_obj, world_model_mode=cfg.world_model,
             selector_mode=cfg.selector, selector=selector_obj,
+            plancheck_mode=cfg.plancheck, plancheck=plancheck_obj,
         )
 
         # ---- super (LiveSession) for voice/speculation base --------------
@@ -2224,6 +2344,10 @@ class TideConductor(_LiveSessionBase):
                 copy.deepcopy(decision.selector)
                 if decision is not None and decision.selector is not None else None
             ),
+            plancheck=(
+                copy.deepcopy(decision.plancheck)
+                if decision is not None and decision.plancheck is not None else None
+            ),
         )
         verified_t0 = time.perf_counter()
         speech_summary = self.speaker.on_turn_complete(receipt, verified_t0=verified_t0, clock=clock)
@@ -2422,6 +2546,20 @@ class TideConductor(_LiveSessionBase):
                     )
                 else:
                     decision.world_model = payload
+            if self.cascade.plancheck_mode != "off":
+                if decision is None:
+                    decision = CascadeDecision(
+                        plan=copy.deepcopy(plan), planner_source=source,
+                        selected_stage="override", reason="plan_override",
+                    )
+                try:
+                    ctx_pc = ledger_context_from_ledger(self.ledger)
+                except Exception:
+                    ctx_pc = None
+                decision = self.cascade._plancheck_postprocess(
+                    decision, state, text, ctx_pc, rev_before)
+                plan = copy.deepcopy(decision.plan)
+                source = decision.planner_source or source
         else:
             decision = self._cascade_decide(text, state, rev=rev_before)
             plan = copy.deepcopy(decision.plan)
@@ -2512,6 +2650,8 @@ class TideConductor(_LiveSessionBase):
                 "world_model_path": self.config.world_model_path,
                 "selector": self.config.selector,
                 "selector_model": self.config.selector_model,
+                "plancheck": self.config.plancheck,
+                "plancheck_model": self.config.plancheck_model,
             },
         })
         return base
@@ -2605,6 +2745,8 @@ def _receipt_summary(r: TurnReceipt) -> dict:
         out["world_model"] = r.world_model
     if getattr(r, "selector", None) is not None:
         out["selector"] = r.selector
+    if getattr(r, "plancheck", None) is not None:
+        out["plancheck"] = r.plancheck
     return out
 
 
@@ -2678,6 +2820,10 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="additive calibrated preference selector mode (off/advisory/rerank; default off)")
     p.add_argument("--selector-model", default=None,
                    help="selector weights.json or model directory")
+    p.add_argument("--plancheck", choices=list(PLANCHECK_MODES), default="off",
+                   help="Round 20 pre-execution plancheck mode (default off)")
+    p.add_argument("--plancheck-model", default=None,
+                   help="tide-plancheck-v0 weights.json or model directory")
     p.add_argument("--speak", default=None, help="local voice output: off/dry_run/fake/auto/phonon/kokoro (macOS built-in TTS rejected)")
     p.add_argument("--request", action="append", default=[], help="typed request (repeatable for multi-turn)")
     p.add_argument("--replay", default=None, help="replay a transcript JSONL")
@@ -2810,6 +2956,10 @@ def main(argv: list[str] | None = None) -> int:
         overrides["selector"] = args.selector
     if getattr(args, "selector_model", None) is not None:
         overrides["selector_model"] = args.selector_model
+    if getattr(args, "plancheck", None) is not None:
+        overrides["plancheck"] = args.plancheck
+    if getattr(args, "plancheck_model", None) is not None:
+        overrides["plancheck_model"] = args.plancheck_model
     try:
         cfg = profile_config(profile_name, **overrides)
     except ValueError as e:

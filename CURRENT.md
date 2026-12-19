@@ -14,6 +14,62 @@ round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-veri
 round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.0`), round-11 Tide Conductor
 (`tide.conductor`, `tb-conductor-v0.1`), and round-12 streaming partial intent (`tide-intent-v0`, `tb-stream-intent-v0.1`), round-16 gate-v2, round-17 flywheel, and round-18 preference selector (`tide-select-v0`, `tb-select-v0.1`; default off).
 
+## Round 20 — `tide-plancheck-v0` pre-execution plan-success verifier + `tb-plancheck-v0.1` (2026-12-18)
+
+**Additive, pure stdlib, no commit; Round 20 engineering round.**
+- `src/tide/plancheck.py`: fixed 67-feature ordered allowlist (safety, plan_struct,
+  state, ledger, lexical, optional world), live Layer-1
+  `deterministic_critic_check` hard veto (p_valid=0, hard_veto, 0 reinforcement
+  even with inflated weights) and calibrated logistic Layer-2
+  (`z=bias+Σw·x`; `p_valid=sigmoid(z/T)`; accept≥.98 / veto<.98 / abstain).
+  `FORBIDDEN_LEAKAGE_KEYS`; never reads element `value` or secure labels;
+  mutation of every outcome key leaves features/predictions identical.
+  Loader strips outcome fields; balanced Newton-IRLS fit on train only, val-only
+  temperature + threshold grid; never receives test. Deterministic
+  `fit_plancheck`, `load_d0_split`, `train_and_save`, `audit_model`, CLI
+  `train|eval|audit`, `load_plancheck`, lazy `tide.PlanCheckV0`.
+- `models/tide-plancheck-v0/`: weights.json **4,806 B**, weights_sha256
+  `b488db0b21b0212c28c225d6fb4b5592b3ec9e5413b1e48c60201418138a513e`
+  (file bytes), payload sha
+  `e1d4ecbacd7692dc81e36087d1931776451a59a597fd208d1ca1574e8ec08cfb`,
+  metrics.json, MODEL_CARD.md; T=0.1, thresholds .98/.98; byte-identical
+  retrains at different temp path lengths (same as committed).
+- D0 primary counts: train 7,560 pos / 3,780 neg (11,340; split total 13,700),
+  val 1,620/540 (2,160; total 2,660), test_heldout 1,620/1,080 (2,700; total
+  3,200); auxiliary labels reported separately (never merged). Held-out test:
+  auroc 1.0, auprc 1.0, balanced_acc 1.0, f1 1.0, FAR 0, FRR 0, unsafe_accepts 0,
+  abstain 0, ECE/Brier/NLL 0 (all 3 worlds, all 9 slices). Train/val same.
+  Aux test accept rates: abstention_safe 37.5%, refusal_safety 25%,
+  speculation_undone 100% — diagnostic only.
+- Locked **`tb-plancheck-v0.1`** (`bench/plancheck/`, no tasks.json; frozen
+  count stays 15; out **72,338 B**): 11 arms, split audit overlap 0,
+  18/18 criteria true. Baselines: deterministic-only bal.acc .610648,
+  critic-v0 constant veto bal.acc .5 / FRR 1.0 (0/1,620 positives),
+  world-model auroc .941187, lexical-length .7996, heuristic .957336.
+  Ablations all near-perfect (failure modes redundantly encoded; not evidence
+  each group is necessary). Warm CPU best-of-5 latency (100 stratified rows,
+  all 27 cells): p50 445,000 ns / p90 945,000 ns / p99 1,468,650 ns / max
+  2,622,000 ns; without world signal p90 140,100 ns. 54 deterministic traces,
+  out 72,338 B <300 KB; temp rerun all_true and deterministic.
+- Conductor additive default-off: `ConductorConfig.plancheck="off"` +
+  `plancheck_model=None`; `TurnReceipt.plancheck` / `CascadeDecision.plancheck`
+  omitted when None; off = zero load/scoring, byte-identical receipts.
+  advisory annotates and keeps plan; gate veto/abstain → safe read-risk ask
+  `plancheck_veto`/`plancheck_abstain` (applied true, zero dispatch); safety
+  refusal/abstain never weakened (`safety_dominance`). `plan_override` reviewed.
+  CLI `--plancheck off|advisory|gate` + `--plancheck-model`;
+  probe `tide-plancheck-v0`; CriticV0 intact/default off.
+- `examples/plancheck_v0_demo.py --json` (6 scenarios) all_passed true,
+  os_input 0, audible_audio false, network false; `tests/test_plancheck.py`
+  21 tests 0 skips (live guardrail incl. inflated weights, privacy sentinel,
+  digest tamper, split discipline, path-length retrains, Conductor modes,
+  benchmark criteria/budget, demo); Makefile `plancheck-train`,
+  `plancheck-bench`, `plancheck-demo`, `plancheck-test`.
+- **Honest limits:** tiny linear engineered-feature stdlib model on synthetic
+  deterministic D0 worlds — not neural SFT/DPO/vision, no real-desktop proof;
+  saturated T=0.1 / thresholds .98 at grid boundaries; near-perfect ablations;
+  auxiliary semantics not learned. Details: `docs/PLANCHECK.md`.
+
 ## Round 19 — scaled-out local D0 verified corpus `data/d10_d0` (2026-12-18)
 
 **Additive, pure stdlib, local synthetic milestone; no commit.**

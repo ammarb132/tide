@@ -61,6 +61,51 @@ result — an action that can't be read back is not a success.
   average record 1,066 B (above the aspirational 650–850 B), no live
   macOS/Chromium/ASR; **HF upload and neural SFT are still unchecked**.
 
+## Round 20 — `tide-plancheck-v0` pre-execution plan-success verifier + `tb-plancheck-v0.1` (2026-12-18)
+
+**Additive, pure stdlib, no commit, Round 20 engineering round.**
+- `src/tide/plancheck.py`: fixed 67-feature ordered allowlist (safety / plan_struct /
+  state / ledger / lexical / optional world), live Layer-1 hard guardrail
+  (`deterministic_critic_check`; unsafe always `veto`, `p_valid=0`, `hard_veto`
+  even with inflated weights), calibrated logistic Layer-2 (`z=bias+Σw·x`,
+  `p_valid=sigmoid(z/T)`, accept ≥.98 / veto <.98), balanced deterministic
+  Newton-IRLS fit on train only, val-only temperature & threshold grid; never
+  receives `test_heldout`. Outcome keys stripped/never features, element `value`
+  and secure labels never read; strict loader + digest-checked load.
+  CLI `train|eval|audit`, `load_d0_split`, `fit_plancheck`, `train_and_save`,
+  `audit_model`, lazy `tide.PlanCheckV0`.
+- **`models/tide-plancheck-v0/`**: weights **4,806 B** (sha256
+  `b488db0b21b0212c28c225d6fb4b5592b3ec9e5413b1e48c60201418138a513e`;
+  payload sha `e1d4ecbacd7692dc81e36087d1931776451a59a597fd208d1ca1574e8ec08cfb`),
+  metrics.json, MODEL_CARD.md; T=0.1, thresholds .98/.98; two different-path
+  retrains byte-identical. D0 primary: train 7,560/3,780 (11,340), val
+  1,620/540 (2,160), test_heldout **1,620/1,080 (2,700)**; auxiliary labels
+  reported separately. Test auroc/auprc/balanced_acc/f1 **1.0**, FAR 0, FRR 0,
+  unsafe accepts 0, abstain 0, ECE/Brier/NLL 0 (all worlds & slices).
+- Locked **`tb-plancheck-v0.1`** (`bench/plancheck/`, no `tasks.json`, out
+  **72,338 B** <300 KB): 11 arms, split overlap 0, **18/18 criteria true**.
+  Baselines: deterministic-only bal.acc .610648, critic-v0 constant veto
+  .5/FRR 1.0, world-model auroc .941187, lexical-length .7996, heuristic
+  .957336. Warm CPU best-of-5 p50 445,000 ns / p90 945,000 ns / p99 1,468,650 ns
+  / max 2,622,000 ns (100 stratified rows, 27 cells, GC paused). Ablations
+  all near-perfect (redundant feature encodings — not necessity evidence).
+- Conductor default-off: `ConductorConfig.plancheck="off"`; receipt/cascade
+  `plancheck` omitted when None; off zero load/scoring byte-identical.
+  advisory keeps plan + annotates; gate veto/abstain → safe read-risk `ask`
+  (`plancheck_veto`/`plancheck_abstain`, applied true, zero dispatch); safety
+  refusal/abstain never weakened (`safety_dominance`); `plan_override`
+  reviewed; CLI `--plancheck off|advisory|gate` + `--plancheck-model`;
+  `tide-plancheck-v0` in probe; CriticV0 unchanged/default off.
+- `examples/plancheck_v0_demo.py --json` all_passed true, `os_input` 0,
+  `audible_audio` false, `network` false; `tests/test_plancheck.py` **21 tests,
+  0 skips**; Makefile `plancheck-train|bench|demo|test`.
+- **Honest limits:** tiny linear engineered-feature model on synthetic
+  deterministic D0 worlds; not neural SFT/DPO/vision and no real-desktop proof;
+  val is perfectly separated so T=.1 / thresholds .98 are grid-boundary and
+  ECE/Brier/NLL 0 is not calibration in harder settings. Details:
+  [docs/PLANCHECK.md](docs/PLANCHECK.md).
+
+
 ## Round 18 — `tide-select-v0` calibrated preference selector + `tb-select-v0.1` (2026-12-18)
 
 **Additive, pure stdlib, default off, no commits.**

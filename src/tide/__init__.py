@@ -212,6 +212,17 @@ def __getattr__(name: str):
 
         return getattr(selector, name)
     if name in (
+        "PlanCheckV0",
+        "PlanCheckDecision",
+        "PLANCHECK_MODES",
+        "PLANCHECK_SCHEMA",
+        "load_plancheck",
+        "DEFAULT_PLANCHECK_MODEL_PATH",
+    ):
+        from . import plancheck
+
+        return getattr(plancheck, name)
+    if name in (
         "CriticV0",
         "CriticDecision",
         "CRITIC_MODES",
@@ -437,4 +448,10 @@ __all__ = [
     "SELECTOR_SCHEMA",
     "load_selector",
     "DEFAULT_SELECTOR_MODEL_PATH",
+    "PlanCheckV0",
+    "PlanCheckDecision",
+    "PLANCHECK_MODES",
+    "PLANCHECK_SCHEMA",
+    "load_plancheck",
+    "DEFAULT_PLANCHECK_MODEL_PATH",
 ]
