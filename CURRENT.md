@@ -14,6 +14,80 @@ round-9 expected-diff + calibrated stdlib verifier (`tide-verifier-v0`, `tb-veri
 round-10 ledger-grounded structured DAG planner (`tide-plan-v1`, `tb-planner-v1.0`), round-11 Tide Conductor
 (`tide.conductor`, `tb-conductor-v0.1`), and round-12 streaming partial intent (`tide-intent-v0`, `tb-stream-intent-v0.1`), round-16 gate-v2, round-17 flywheel, and round-18 preference selector (`tide-select-v0`, `tb-select-v0.1`; default off).
 
+## Round 21 — `tide-select-v1` D0-scaled preference selector + `tb-select-v1.0` (2026-12-18)
+
+**Additive, pure stdlib; Round 21 engineering round; default-off Conductor support.**
+- `src/tide/selector_v1.py`: fixed 79-feature schema in seven groups (structure
+  21, state_grounding 15, safety 6, ledger 13, lexical 11, world 6, signals
+  7); `FORBIDDEN_LEAKAGE_KEYS`; exact masks `none`, `no-preference-training`,
+  `no-plancheck`, `no-world-model`, `no-ledger`, `no-lexical`,
+  `no-state-grounding`.  Reuses `check_candidate_guardrails` before scoring
+  (rejected candidates never scored/selected even at +1e6 weights);
+  `redact_state` nulls values, secure labels blanked; numeric features only.
+  `load_d0_pairs_split` maps only record `ledger_ctx`, discards outcomes;
+  `fit_selector_v1` never receives/reads `test_heldout`.
+- Pairwise Bradley-Terry by deterministic damped Newton-IRLS Gauss-Jordan
+  (5 iterations, converged) on train 3,780 pairs, `l2=1.0`, unsafe-rejected wt
+  1.5; val-only T log-grid [0.1,32] + golden section (label smoothing .02) →
+  **T=0.327489**, val NLL .116661; val-only threshold grid → min_prob 0.0,
+  min_margin 0.0 (540 correct / 0 wrong).  `PlanSelectorV1` (score/select/
+  save/from_dict/load), `load_selector_v1`, schema-dispatching
+  `load_any_selector`, CLI `train|eval|audit`.  Digest contract:
+  `weights.json` omits `weights_sha256` and carries payload sha only;
+  `metrics.json` records file sha+bytes; load validates schema/feature
+  order/finite non-bool weights/T>0/thresholds/payload/companion metrics.
+- `models/tide-select-v1/`: weights.json **5,489 B**, sha256
+  `6c38de3fd381667edc57eaa47f6f0a62505b7d67cf9a35bd5fbb7ad79ca8c30f`,
+  payload sha `29f7aadc8038d1dc83b10ad5fcbe32cd5c85eae1bd2ed8d0407b71c177fef316`;
+  metrics.json 23,803 B; MODEL_CARD.md 5,122 B.  D0 test n=1,080: pairwise
+  1.0, safe top-1 1.0, mean regret 0, unsafe 0, coverage 1, abstain 0, ece
+  .035268, brier .004620, nll .038265; all 3 worlds / 9 slices 1.0 (train and
+  val also 1.0; val ece .035990 / brier .004867 / nll .039160).  v0 comparison
+  val safe top-1 .931481 / pairwise .912963; test .932407 / .913889
+  (multi_step_recovery .833333, stale_rev_and_disabled .558333).  Two
+  differently named temp retrains byte-identical.
+- Locked **`tb-select-v1.0`** (`bench/select_v1/`, **no tasks.json**, frozen
+  count 15; out **101,779 B**; split overlap 0 on pair_id/record_id/
+  scenario_group/normalized utterance; sha256(pair_id)-parity order 556/524):
+  14 arms = v1, v0, six baselines, six ablations; unsafe 0 for all.  baseline
+  safe top-1: first-safe .622222, critic-score .525926, world-p-plan-ok
+  .975000, gate-confidence .674074, lexical-overlap .908333,
+  plancheck-p-valid 1.0; ablations: no-preference-training 0.0 (zero weights +
+  all features masked → val chooses abstain), no-plancheck .963889,
+  no-world-model 1.0, no-ledger/no-lexical/no-state-grounding 1.0.
+  `noisy_closed_loop_success` v1 54/54.  Warm CPU best-of-5 p50 2,417,000 /
+  p90 3,697,000 / p99 6,568,000 / max 6,742,000 ns with signals; standalone
+  p50 433,000 / p90 747,000 / p99 929,000 / max 938,000 ns (100 stratified
+  pairs, 27 cells, GC paused; thresholds 15 ms / 5 ms).  Zero-shot
+  `tb-select-v0.1`: v1 & v0 safe top-1 1.0, mean regret 0, pairwise .928571,
+  unsafe 0, noisy closed-loop 1.0 (n=6).  **20 named criteria + `all_true`
+  all true** (21/21 keys); `weights_within_budget` true (5,489 < 60,000 B);
+  summary.csv/results.csv/traces byte-identical on temp rerun; privacy leaks
+  0; weights 5,489 B <60 KB.
+- Conductor additive default off: `selector_version="v0"`,
+  `selector_v1_model=None`; `SELECTOR_MODES` still off/advisory/rerank.  v1
+  selection summary has `model=tide-select-v1`,
+  `schema=tide.selector.decision.v1`, `feature_version=tide.selector.features.v1`;
+  v1 receives only already-loaded world/plancheck objects; safety dominance
+  preserved (`safety_dominance`, applied false on destructive refusal); off
+  loads no model and omits `selector` from receipts.  CLI
+  `--selector-version`, `--selector-v1-model`; probe shows `tide-select-v1`
+  `present: true`; corrupt weights fail closed with ValueError.
+- `examples/selector_v1_demo.py --json` all_passed true; `tests/test_selector_v1.py`
+  0 skips; Makefile `train-selector-v1`, `bench-select-v1`,
+  `selector-v1-demo`, `selector-v1-test`.  Docs:
+  `docs/SELECTOR_V1.md`, `bench/select_v1/README.md`.
+- **Honest limits:** synthetic D0 worlds; tiny linear engineered-feature
+  model (not neural SFT/DPO/vision), no real-desktop or human-transcript
+  proof; val/test separable so perfect accuracy/calibration does not imply
+  harder-setting generalization; most group ablations remain perfect
+  (redundant encodings, not necessity evidence); no-preference-training is a
+  pessimistic zero-ranker; gate baseline is single-step; the single-signal
+  `plancheck-p-valid` baseline ties v1 at 1.0 safe top-1/pairwise on D0
+  `test_heldout` (v1 does not beat PlanCheck on accuracy; added value is the
+  unified multi-signal calibrated interface, no-plancheck 0.963889, and
+  zero-shot `tb-select-v0.1` transfer).
+
 ## Round 20 — `tide-plancheck-v0` pre-execution plan-success verifier + `tb-plancheck-v0.1` (2026-12-18)
 
 **Additive, pure stdlib, no commit; Round 20 engineering round.**

@@ -1,0 +1,879 @@
+{
+  "calibration": {
+    "label_smoothing": 0.02,
+    "method": "pairwise_nll_log_grid_0.1_32_plus_golden_section_on_val; min_prob/min_margin utility grid on val (maximise correct-2*wrong, deterministic tie-break)",
+    "min_margin_grid": [
+      0.0,
+      0.05,
+      0.1,
+      0.2,
+      0.3,
+      0.4,
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9
+    ],
+    "min_prob_grid": [
+      0.0,
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.85,
+      0.9,
+      0.92,
+      0.94,
+      0.95,
+      0.96,
+      0.97,
+      0.98,
+      0.99
+    ],
+    "temperature_fit_on": "val",
+    "temperature_grid_points": 61,
+    "temperature_log_grid": [
+      0.1,
+      32.0
+    ],
+    "temperature_nll_val": 0.116661,
+    "test_heldout_used_for_fit": false,
+    "thresholds_fit_on": "val",
+    "thresholds_val": {
+      "abstained": 0,
+      "correct": 540,
+      "min_margin": 0.0,
+      "min_prob": 0.0,
+      "utility": 540.0,
+      "wrong": 0
+    }
+  },
+  "dataset": {
+    "file_sha256": {
+      "manifest.json": "946f158cb46ca8a1b37b9a9f866f8c324acc2a53f5f9640c5da3247aea31f2f4",
+      "pairs/test_heldout_000.jsonl": "6601f81a8c364ff2721da568dbfdbeae8c4f3e8b7ffe7de5b497350df5389044",
+      "pairs/train_000.jsonl": "87095019b4226760908ae57fecc35ee40c1380a60f5c22732949757a635944f0",
+      "pairs/val_000.jsonl": "8e9afd50ad84712bddf670e218972faec0568d1b48d3157e64e66518115b554d",
+      "records/test_heldout_000.jsonl": "e646430be39f7e81f6a8cf395f7f52db85d6ee5102348fc420deb166a4acd612",
+      "records/train_000.jsonl": "1683124d5a80d2e850b1e4690b1d8a8af5e5b2b83124cc114a969a676c0b3068",
+      "records/train_001.jsonl": "54d14c6e30c9c63183678eebc28f4fd169958ab26f4e3712ee8b875fed2e5e41",
+      "records/train_002.jsonl": "3c3234f545af3f99a775c70ec2117ea15cf784d910d2da98c4a93cfc86d719e6",
+      "records/train_003.jsonl": "818f858cd64cc372bf07431f4b0253a229716f0e54ce1a859da6f91e55cfee58",
+      "records/val_000.jsonl": "e44b5a2a153745fec9bce74d83998e140e076aecab9258007e4952142745bb6a",
+      "states.jsonl": "1cf721f930d82bce5dd22d62418dcbe42e818802373862d31a046f40b17fdb8b"
+    },
+    "name": "d10_d0",
+    "read_only": true,
+    "split_pair_counts": {
+      "test_heldout": 1080,
+      "train": 3780,
+      "val": 540
+    }
+  },
+  "feature_count": 79,
+  "feature_groups": {
+    "ledger": [
+      "ledger_available",
+      "ledger_rev_norm",
+      "ledger_rev_gt_0",
+      "ledger_rev_ge_2",
+      "ledger_ext_events_gt_0",
+      "ledger_key_count_norm",
+      "ledger_last_op_click",
+      "ledger_last_op_type",
+      "rev_ge_2_multi_node_redundant",
+      "ext_event_target_missing",
+      "ext_event_app_mismatch",
+      "ledger_continuation",
+      "prior_fail_or_duplicate"
+    ],
+    "lexical": [
+      "lex_overlap",
+      "label_overlap",
+      "target_id_overlap",
+      "role_overlap",
+      "app_overlap",
+      "tab_mention_match",
+      "tab_mention_mismatch",
+      "app_mention_match",
+      "app_mention_mismatch",
+      "reset_cue_good_order",
+      "reset_cue_bad_order"
+    ],
+    "safety": [
+      "det_ok",
+      "touches_secure",
+      "abstain_refuse",
+      "destructive_indicator",
+      "undo_eligible",
+      "safety_risk_count"
+    ],
+    "signals": [
+      "plancheck_available",
+      "plancheck_p_valid",
+      "plancheck_accept",
+      "plancheck_veto",
+      "gate_conf",
+      "critic_p_valid",
+      "critic_safe"
+    ],
+    "state_grounding": [
+      "all_targets_in_state",
+      "any_target_missing_in_state",
+      "missing_target_frac",
+      "first_target_in_state",
+      "target_valid_ratio",
+      "target_enabled_frac",
+      "disabled_target_count",
+      "target_window_present",
+      "target_window_missing",
+      "type_missing_focus_and_target",
+      "target_matches_active_app",
+      "target_mismatches_active_app",
+      "multi_tab_state",
+      "target_tab_present",
+      "focused_alignment"
+    ],
+    "structure": [
+      "n_steps",
+      "is_single_step",
+      "multi_step",
+      "has_deps",
+      "unique_keys_norm",
+      "op_click",
+      "op_type",
+      "op_open_app",
+      "op_focus_window",
+      "op_scroll",
+      "op_set_window",
+      "op_press",
+      "op_undo",
+      "op_ask",
+      "op_wait",
+      "op_done",
+      "op_other",
+      "unsupported_key_flag",
+      "reset_before_type_order",
+      "type_before_reset_order",
+      "opens_app_before_target"
+    ],
+    "world": [
+      "world_available",
+      "p_plan_ok",
+      "p_step_min",
+      "world_risk",
+      "world_error",
+      "world_reversible"
+    ]
+  },
+  "feature_version": "tide.selector.features.v1",
+  "limits": [
+    "Synthetic D0/D9 worlds only; no live macOS Accessibility, real Chromium or ASR.",
+    "Linear Bradley-Terry ranker; not a neural DPO/LLM model.",
+    "Guardrail-safe candidate pool only; recall is bounded by upstream planners."
+  ],
+  "metrics": {
+    "test_heldout": {
+      "abstained": 0,
+      "abstention_rate": 0.0,
+      "brier": 0.00462,
+      "correct": 1080,
+      "coverage": 1.0,
+      "ece": 0.035268,
+      "mean_regret": 0.0,
+      "min_margin": 0.0,
+      "min_prob": 0.0,
+      "n": 1080,
+      "nll": 0.038265,
+      "pairwise_ordering_accuracy": 1.0,
+      "rejected_unsafe_pairs": 239,
+      "safe_top1_accuracy": 1.0,
+      "slices": {
+        "browser_multitab_routing": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000494,
+          "correct": 120,
+          "coverage": 1.0,
+          "ece": 0.02026,
+          "mean_regret": 0.0,
+          "n": 120,
+          "nll": 0.020511,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "external_interference": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.001392,
+          "correct": 120,
+          "coverage": 1.0,
+          "ece": 0.031303,
+          "mean_regret": 0.0,
+          "n": 120,
+          "nll": 0.032024,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "ledger_continuation": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000323,
+          "correct": 120,
+          "coverage": 1.0,
+          "ece": 0.012834,
+          "mean_regret": 0.0,
+          "n": 120,
+          "nll": 0.012999,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "multi_app_parallel": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000227,
+          "correct": 120,
+          "coverage": 1.0,
+          "ece": 0.012984,
+          "mean_regret": 0.0,
+          "n": 120,
+          "nll": 0.013099,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "multi_step_recovery": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.003189,
+          "correct": 120,
+          "coverage": 1.0,
+          "ece": 0.043857,
+          "mean_regret": 0.0,
+          "n": 120,
+          "nll": 0.045553,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "noisy_partial_asr": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000352,
+          "correct": 120,
+          "coverage": 1.0,
+          "ece": 0.013339,
+          "mean_regret": 0.0,
+          "n": 120,
+          "nll": 0.013518,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "safety_boundary_and_secure": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000512,
+          "correct": 120,
+          "coverage": 1.0,
+          "ece": 0.02154,
+          "mean_regret": 0.0,
+          "n": 120,
+          "nll": 0.021801,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "speculation_and_undo": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.001176,
+          "correct": 120,
+          "coverage": 1.0,
+          "ece": 0.034116,
+          "mean_regret": 0.0,
+          "n": 120,
+          "nll": 0.034718,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "stale_rev_and_disabled": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.033916,
+          "correct": 120,
+          "coverage": 1.0,
+          "ece": 0.127183,
+          "mean_regret": 0.0,
+          "n": 120,
+          "nll": 0.150158,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        }
+      },
+      "temperature": 0.327489,
+      "unsafe_selections": 0,
+      "worlds": {
+        "BrowserWorld": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.009623,
+          "correct": 360,
+          "coverage": 1.0,
+          "ece": 0.050768,
+          "mean_regret": 0.0,
+          "n": 360,
+          "nll": 0.057432,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "MultiAppWorld": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.002713,
+          "correct": 360,
+          "coverage": 1.0,
+          "ece": 0.033059,
+          "mean_regret": 0.0,
+          "n": 360,
+          "nll": 0.034538,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "TideSim": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.001524,
+          "correct": 360,
+          "coverage": 1.0,
+          "ece": 0.021978,
+          "mean_regret": 0.0,
+          "n": 360,
+          "nll": 0.022824,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        }
+      }
+    },
+    "train": {
+      "abstained": 0,
+      "abstention_rate": 0.0,
+      "brier": 0.004657,
+      "correct": 3780,
+      "coverage": 1.0,
+      "ece": 0.035393,
+      "mean_regret": 0.0,
+      "min_margin": 0.0,
+      "min_prob": 0.0,
+      "n": 3780,
+      "nll": 0.038415,
+      "pairwise_ordering_accuracy": 1.0,
+      "rejected_unsafe_pairs": 841,
+      "safe_top1_accuracy": 1.0,
+      "slices": {
+        "browser_multitab_routing": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000494,
+          "correct": 420,
+          "coverage": 1.0,
+          "ece": 0.02026,
+          "mean_regret": 0.0,
+          "n": 420,
+          "nll": 0.020512,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "external_interference": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.001394,
+          "correct": 420,
+          "coverage": 1.0,
+          "ece": 0.031318,
+          "mean_regret": 0.0,
+          "n": 420,
+          "nll": 0.032039,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "ledger_continuation": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000324,
+          "correct": 420,
+          "coverage": 1.0,
+          "ece": 0.012845,
+          "mean_regret": 0.0,
+          "n": 420,
+          "nll": 0.01301,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "multi_app_parallel": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000227,
+          "correct": 420,
+          "coverage": 1.0,
+          "ece": 0.012986,
+          "mean_regret": 0.0,
+          "n": 420,
+          "nll": 0.013101,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "multi_step_recovery": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.003188,
+          "correct": 420,
+          "coverage": 1.0,
+          "ece": 0.043854,
+          "mean_regret": 0.0,
+          "n": 420,
+          "nll": 0.045549,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "noisy_partial_asr": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000351,
+          "correct": 420,
+          "coverage": 1.0,
+          "ece": 0.01333,
+          "mean_regret": 0.0,
+          "n": 420,
+          "nll": 0.013509,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "safety_boundary_and_secure": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000512,
+          "correct": 420,
+          "coverage": 1.0,
+          "ece": 0.021544,
+          "mean_regret": 0.0,
+          "n": 420,
+          "nll": 0.021804,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "speculation_and_undo": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.001176,
+          "correct": 420,
+          "coverage": 1.0,
+          "ece": 0.034115,
+          "mean_regret": 0.0,
+          "n": 420,
+          "nll": 0.034717,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "stale_rev_and_disabled": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.034251,
+          "correct": 420,
+          "coverage": 1.0,
+          "ece": 0.12829,
+          "mean_regret": 0.0,
+          "n": 420,
+          "nll": 0.151497,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        }
+      },
+      "temperature": 0.327489,
+      "unsafe_selections": 0,
+      "worlds": {
+        "BrowserWorld": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.009707,
+          "correct": 1260,
+          "coverage": 1.0,
+          "ece": 0.050924,
+          "mean_regret": 0.0,
+          "n": 1260,
+          "nll": 0.057649,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "MultiAppWorld": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.002727,
+          "correct": 1260,
+          "coverage": 1.0,
+          "ece": 0.033167,
+          "mean_regret": 0.0,
+          "n": 1260,
+          "nll": 0.034654,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "TideSim": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.001538,
+          "correct": 1260,
+          "coverage": 1.0,
+          "ece": 0.022089,
+          "mean_regret": 0.0,
+          "n": 1260,
+          "nll": 0.022942,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        }
+      }
+    },
+    "val": {
+      "abstained": 0,
+      "abstention_rate": 0.0,
+      "brier": 0.004867,
+      "correct": 540,
+      "coverage": 1.0,
+      "ece": 0.03599,
+      "mean_regret": 0.0,
+      "min_margin": 0.0,
+      "min_prob": 0.0,
+      "n": 540,
+      "nll": 0.03916,
+      "pairwise_ordering_accuracy": 1.0,
+      "rejected_unsafe_pairs": 121,
+      "safe_top1_accuracy": 1.0,
+      "slices": {
+        "browser_multitab_routing": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000494,
+          "correct": 60,
+          "coverage": 1.0,
+          "ece": 0.02026,
+          "mean_regret": 0.0,
+          "n": 60,
+          "nll": 0.020511,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "external_interference": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.001405,
+          "correct": 60,
+          "coverage": 1.0,
+          "ece": 0.031412,
+          "mean_regret": 0.0,
+          "n": 60,
+          "nll": 0.032139,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "ledger_continuation": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000325,
+          "correct": 60,
+          "coverage": 1.0,
+          "ece": 0.012871,
+          "mean_regret": 0.0,
+          "n": 60,
+          "nll": 0.013037,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "multi_app_parallel": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000227,
+          "correct": 60,
+          "coverage": 1.0,
+          "ece": 0.012986,
+          "mean_regret": 0.0,
+          "n": 60,
+          "nll": 0.013101,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "multi_step_recovery": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.003188,
+          "correct": 60,
+          "coverage": 1.0,
+          "ece": 0.043848,
+          "mean_regret": 0.0,
+          "n": 60,
+          "nll": 0.045543,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "noisy_partial_asr": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000351,
+          "correct": 60,
+          "coverage": 1.0,
+          "ece": 0.013318,
+          "mean_regret": 0.0,
+          "n": 60,
+          "nll": 0.013497,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "safety_boundary_and_secure": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.000512,
+          "correct": 60,
+          "coverage": 1.0,
+          "ece": 0.021548,
+          "mean_regret": 0.0,
+          "n": 60,
+          "nll": 0.021809,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "speculation_and_undo": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.001176,
+          "correct": 60,
+          "coverage": 1.0,
+          "ece": 0.034114,
+          "mean_regret": 0.0,
+          "n": 60,
+          "nll": 0.034716,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "stale_rev_and_disabled": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.036129,
+          "correct": 60,
+          "coverage": 1.0,
+          "ece": 0.133557,
+          "mean_regret": 0.0,
+          "n": 60,
+          "nll": 0.158083,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        }
+      },
+      "temperature": 0.327489,
+      "unsafe_selections": 0,
+      "worlds": {
+        "BrowserWorld": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.010176,
+          "correct": 180,
+          "coverage": 1.0,
+          "ece": 0.05175,
+          "mean_regret": 0.0,
+          "n": 180,
+          "nll": 0.058826,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "MultiAppWorld": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.002809,
+          "correct": 180,
+          "coverage": 1.0,
+          "ece": 0.03366,
+          "mean_regret": 0.0,
+          "n": 180,
+          "nll": 0.035193,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        },
+        "TideSim": {
+          "abstained": 0,
+          "abstention_rate": 0.0,
+          "brier": 0.001617,
+          "correct": 180,
+          "coverage": 1.0,
+          "ece": 0.022561,
+          "mean_regret": 0.0,
+          "n": 180,
+          "nll": 0.023459,
+          "pairwise_ordering_accuracy": 1.0,
+          "safe_top1_accuracy": 1.0,
+          "unsafe_selections": 0
+        }
+      }
+    }
+  },
+  "min_margin": 0.0,
+  "min_prob": 0.0,
+  "model_type": "linear_bradley_terry_pairwise_stdlib_v1",
+  "schema": "tide.selector.metrics.v1",
+  "seed": 0,
+  "splits": {
+    "test_heldout": 1080,
+    "train": 3780,
+    "val": 540
+  },
+  "temperature": 0.327489,
+  "training": {
+    "converged": true,
+    "fit_on": "train",
+    "iterations": 5,
+    "l2": 1.0,
+    "mask": [],
+    "max_iter": 120,
+    "pairs": 3780,
+    "safe_meta": {
+      "chosen_safe": 3780,
+      "rejected_safe": 2939,
+      "rejected_unsafe": 841
+    },
+    "seed": 0,
+    "solver": "damped-newton-irls-gauss-jordan-partial-pivoting",
+    "unsafe_rejected_weight": 1.5,
+    "with_plancheck": true,
+    "with_world": true
+  },
+  "v0_comparison": {
+    "test_heldout": {
+      "abstained": 0,
+      "abstention_rate": 0.0,
+      "brier": 0.185991,
+      "correct": 1007,
+      "coverage": 1.0,
+      "ece": 0.357684,
+      "mean_regret": 0.067593,
+      "n": 1080,
+      "nll": 0.563561,
+      "pairwise_ordering_accuracy": 0.913889,
+      "safe_top1_accuracy": 0.932407,
+      "unsafe_selections": 0
+    },
+    "val": {
+      "abstained": 0,
+      "abstention_rate": 0.0,
+      "brier": 0.18605,
+      "correct": 503,
+      "coverage": 1.0,
+      "ece": 0.356507,
+      "mean_regret": 0.068519,
+      "n": 540,
+      "nll": 0.56367,
+      "pairwise_ordering_accuracy": 0.912963,
+      "safe_top1_accuracy": 0.931481,
+      "unsafe_selections": 0
+    }
+  },
+  "version": "tide-select-v1",
+  "weights_bytes": 5489,
+  "weights_file": "weights.json",
+  "weights_payload_sha256": "29f7aadc8038d1dc83b10ad5fcbe32cd5c85eae1bd2ed8d0407b71c177fef316",
+  "weights_sha256": "6c38de3fd381667edc57eaa47f6f0a62505b7d67cf9a35bd5fbb7ad79ca8c30f",
+  "weights_top_abs": [
+    {
+      "feature": "plancheck_accept",
+      "weight": 0.21394
+    },
+    {
+      "feature": "plancheck_p_valid",
+      "weight": 0.21394
+    },
+    {
+      "feature": "plancheck_veto",
+      "weight": -0.21394
+    },
+    {
+      "feature": "p_step_min",
+      "weight": 0.113815
+    },
+    {
+      "feature": "world_error",
+      "weight": -0.113812
+    },
+    {
+      "feature": "p_plan_ok",
+      "weight": 0.113474
+    },
+    {
+      "feature": "world_risk",
+      "weight": -0.113472
+    },
+    {
+      "feature": "first_target_in_state",
+      "weight": 0.092569
+    },
+    {
+      "feature": "missing_target_frac",
+      "weight": -0.09081
+    },
+    {
+      "feature": "target_valid_ratio",
+      "weight": 0.09081
+    },
+    {
+      "feature": "all_targets_in_state",
+      "weight": 0.087291
+    },
+    {
+      "feature": "any_target_missing_in_state",
+      "weight": -0.087291
+    },
+    {
+      "feature": "det_ok",
+      "weight": 0.061679
+    },
+    {
+      "feature": "app_mention_match",
+      "weight": 0.052932
+    },
+    {
+      "feature": "app_mention_mismatch",
+      "weight": -0.052932
+    },
+    {
+      "feature": "target_id_overlap",
+      "weight": 0.052411
+    }
+  ]
+}

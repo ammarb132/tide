@@ -51,6 +51,12 @@ from .selector import (
     PlanSelectorV0,
     check_candidate_guardrails,
 )
+from .selector_v1 import (
+    DEFAULT_SELECTOR_V1_MODEL_PATH,
+    SELECTOR_VERSIONS,
+    PlanSelectorV1,
+    load_any_selector,
+)
 from .plancheck import PLANCHECK_DECISION_SCHEMA, PLANCHECK_MODES, PLANCHECK_VERSION
 from .ledger import Ledger
 from .live import (
@@ -104,6 +110,8 @@ __all__ = [
     "TideConductor",
     "PlanSelectorV0",
     "SELECTOR_MODES",
+    "PlanSelectorV1",
+    "SELECTOR_VERSIONS",
     "PLANCHECK_MODES",
     "main",
 ]
@@ -119,6 +127,7 @@ _MODELS = (
     ("tide-world-v0", "models/tide-world-v0/weights.json"),
     ("tide-select-v0", "models/tide-select-v0/weights.json"),
     ("tide-plancheck-v0", "models/tide-plancheck-v0/weights.json"),
+    ("tide-select-v1", "models/tide-select-v1/weights.json"),
 )
 # Hard policy: local neural TTS only.  These are never spoken by Tide.
 BUILTIN_TTS_NAMES = ("say", "macos", "mac_say", "nsspeech", "avspeech", "system")
@@ -185,6 +194,9 @@ class ConductorConfig:
     # Round 18 additive: calibrated preference selector (default off; zero work)
     selector: str = "off"
     selector_model: str | None = None
+    # Round 21 additive: opt-in selector v1 schema + separate model path
+    selector_version: str = "v0"
+    selector_v1_model: str | None = None
     # Round 20 additive: pre-execution plancheck verifier (default off, zero work)
     plancheck: str = "off"
     plancheck_model: str | None = None
@@ -250,6 +262,14 @@ class ConductorConfig:
             if not isinstance(self.selector_model, (str, os.PathLike)):
                 raise ValueError("selector_model must be a path string or None")
             object.__setattr__(self, "selector_model", os.fspath(self.selector_model))
+        sv = _norm_speak(self.selector_version)
+        if sv not in SELECTOR_VERSIONS:
+            raise ValueError(f"selector_version must be one of {', '.join(SELECTOR_VERSIONS)}")
+        object.__setattr__(self, "selector_version", sv)
+        if self.selector_v1_model is not None:
+            if not isinstance(self.selector_v1_model, (str, os.PathLike)):
+                raise ValueError("selector_v1_model must be a path string or None")
+            object.__setattr__(self, "selector_v1_model", os.fspath(self.selector_v1_model))
         pc = _norm_speak(self.plancheck)
         if pc not in PLANCHECK_MODES:
             raise ValueError(f"plancheck must be one of {', '.join(PLANCHECK_MODES)}")
@@ -929,10 +949,12 @@ class ConductorCascade:
 
         prev_hash = _sha(plan)
         summary: dict[str, Any] = {
-            "schema": "tide.selector.decision.v0",
+            "schema": str(getattr(self.selector, "decision_schema", "tide.selector.decision.v0"))
+            if self.selector is not None else "tide.selector.decision.v0",
             "mode": mode,
-            "model": "tide-select-v0",
-            "feature_version": "tide.selector.features.v0",
+            "model": str(getattr(self.selector, "version", "tide-select-v0")),
+            "feature_version": str(getattr(self.selector, "feature_version",
+                                           "tide.selector.features.v0")),
             "weights_sha256": "",
             "applied": False,
             "abstained": True,
@@ -1028,7 +1050,12 @@ class ConductorCascade:
             dec.selector = summary
             return dec
         try:
-            res = self.selector.select(state, text, pool, ledger=ctx, signals=None)
+            if isinstance(self.selector, PlanSelectorV1):
+                res = self.selector.select(
+                    state, text, pool, ledger=ctx, signals=None,
+                    world_model=self.world_model, plancheck=self.plancheck)
+            else:
+                res = self.selector.select(state, text, pool, ledger=ctx, signals=None)
         except Exception as exc:
             summary["reason"] = f"selector_error:{type(exc).__name__}"
             dec.selector = summary
@@ -1788,9 +1815,16 @@ class TideConductor(_LiveSessionBase):
         if cfg.selector != "off":
             if selector is not None:
                 selector_obj = selector
+            elif cfg.selector_version == "v1" or cfg.selector_v1_model is not None:
+                selector_obj = PlanSelectorV1.load(
+                    _model_path(cfg.selector_v1_model or cfg.selector_model,
+                                "models/tide-select-v1/weights.json"))
+            elif cfg.selector_model is not None:
+                selector_obj = load_any_selector(
+                    _model_path(cfg.selector_model, "models/tide-select-v0/weights.json"))
             else:
                 selector_obj = PlanSelectorV0.load(
-                    _model_path(cfg.selector_model, "models/tide-select-v0/weights.json"))
+                    _model_path(None, "models/tide-select-v0/weights.json"))
         self._selector_obj = selector_obj
         # Round 20 additive pre-execution plancheck (default off: zero load /
         # zero scoring).  Loaded only when config.plancheck != "off".
@@ -2650,6 +2684,8 @@ class TideConductor(_LiveSessionBase):
                 "world_model_path": self.config.world_model_path,
                 "selector": self.config.selector,
                 "selector_model": self.config.selector_model,
+                "selector_version": self.config.selector_version,
+                "selector_v1_model": self.config.selector_v1_model,
                 "plancheck": self.config.plancheck,
                 "plancheck_model": self.config.plancheck_model,
             },
@@ -2820,6 +2856,10 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="additive calibrated preference selector mode (off/advisory/rerank; default off)")
     p.add_argument("--selector-model", default=None,
                    help="selector weights.json or model directory")
+    p.add_argument("--selector-version", choices=list(SELECTOR_VERSIONS), default=None,
+                   help="selector weights schema version (v0/v1; default v0)")
+    p.add_argument("--selector-v1-model", default=None,
+                   help="tide-select-v1 weights.json or model directory")
     p.add_argument("--plancheck", choices=list(PLANCHECK_MODES), default="off",
                    help="Round 20 pre-execution plancheck mode (default off)")
     p.add_argument("--plancheck-model", default=None,
@@ -2956,6 +2996,10 @@ def main(argv: list[str] | None = None) -> int:
         overrides["selector"] = args.selector
     if getattr(args, "selector_model", None) is not None:
         overrides["selector_model"] = args.selector_model
+    if getattr(args, "selector_version", None) is not None:
+        overrides["selector_version"] = args.selector_version
+    if getattr(args, "selector_v1_model", None) is not None:
+        overrides["selector_v1_model"] = args.selector_v1_model
     if getattr(args, "plancheck", None) is not None:
         overrides["plancheck"] = args.plancheck
     if getattr(args, "plancheck_model", None) is not None:

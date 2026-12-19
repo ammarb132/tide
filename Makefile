@@ -1,4 +1,4 @@
-.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check dataset-stream-intent train-stream-intent bench-stream-intent stream-intent-demo dataset-critic train-critic bench-critic critic-demo dataset-world train-world bench-world world-demo dataset-gate-v2 train-gate-v2 bench-gate-v2 gate-v2-demo dataset-flywheel flywheel-audit bench-flywheel flywheel-demo train-selector bench-select selector-demo dataset-d0 d0-audit d0-stats d0-demo bench-d0 plancheck-train plancheck-bench plancheck-demo plancheck-test
+.PHONY: duplex-demo dataset-gate train-gate bench-gate gate-demo dataset-verifier train-verifier bench-verifier verifier-demo dataset-planner train-planner-v1 bench-planner planner-demo bench-conductor conductor-demo conductor-check dataset-stream-intent train-stream-intent bench-stream-intent stream-intent-demo dataset-critic train-critic bench-critic critic-demo dataset-world train-world bench-world world-demo dataset-gate-v2 train-gate-v2 bench-gate-v2 gate-v2-demo dataset-flywheel flywheel-audit bench-flywheel flywheel-demo train-selector bench-select selector-demo dataset-d0 d0-audit d0-stats d0-demo bench-d0 plancheck-train plancheck-bench plancheck-demo plancheck-test train-selector-v1 bench-select-v1 selector-v1-demo selector-v1-test
 
 PYTHON ?= python3
 
@@ -181,3 +181,15 @@ plancheck-demo:
 
 plancheck-test:
 	PYTHONPATH=src:. $(PYTHON) -m unittest discover -s tests -p "test_plancheck.py" -v
+
+train-selector-v1:
+	PYTHONPATH=src $(PYTHON) -m tide.selector_v1 train --data data/d10_d0 --out models/tide-select-v1 --seed 0
+
+bench-select-v1:
+	PYTHONPATH=src:. $(PYTHON) -m bench.select_v1.run --out bench/select_v1/out
+
+selector-v1-demo:
+	PYTHONPATH=src $(PYTHON) examples/selector_v1_demo.py --json
+
+selector-v1-test:
+	PYTHONPATH=src:. $(PYTHON) -m unittest discover -s tests -p "test_selector_v1.py" -v

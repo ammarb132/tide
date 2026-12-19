@@ -1,0 +1,15 @@
+arm,kind,n,pairwise_ordering_accuracy,safe_top1_accuracy,mean_regret,unsafe_selections,coverage,abstention_rate,ece,brier,nll,noisy_closed_loop_success,deterministic
+tide-select-v1,selector,1080,1.0,1.0,0.0,0,1.0,0.0,0.035268,0.00462,0.038265,1.0,True
+tide-select-v0,selector,1080,0.913889,0.932407,0.067593,0,1.0,0.0,0.357684,0.185991,0.563561,0.962963,True
+first-safe,baseline,1080,0.622222,0.622222,0.377778,0,1.0,0.0,0.377778,0.377778,7.828789,0.722222,True
+critic-score,baseline,1080,0.505556,0.525926,0.474074,0,1.0,0.0,0.525926,0.525926,10.898903,0.518519,True
+world-p-plan-ok,baseline,1080,0.975,0.975,0.025,0,1.0,0.0,0.219649,0.22201,3.345313,0.981481,True
+gate-confidence,baseline,1080,0.455556,0.674074,0.325926,0,1.0,0.0,0.389688,0.391871,1.900446,0.759259,True
+lexical-overlap,baseline,1080,0.815741,0.908333,0.091667,0,1.0,0.0,0.662277,0.524118,1.499534,0.925926,True
+plancheck-p-valid,baseline,1080,1.0,1.0,0.0,0,1.0,0.0,0.0,0.0,0.0,1.0,True
+no-preference-training,ablation,1080,0.221296,0.0,1.0,0,0.0,1.0,0.0,0.0,0.0,0.0,True
+no-plancheck,ablation,1080,0.963889,0.963889,0.036111,0,1.0,0.0,0.036311,0.034369,0.132404,1.0,True
+no-world-model,ablation,1080,1.0,1.0,0.0,0,1.0,0.0,0.023447,0.00109,0.024022,1.0,True
+no-ledger,ablation,1080,1.0,1.0,0.0,0,1.0,0.0,0.035561,0.004778,0.038687,1.0,True
+no-lexical,ablation,1080,1.0,1.0,0.0,0,1.0,0.0,0.036313,0.004751,0.039384,1.0,True
+no-state-grounding,ablation,1080,1.0,1.0,0.0,0,1.0,0.0,0.044734,0.006232,0.048644,1.0,True

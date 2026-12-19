@@ -781,3 +781,96 @@ human-transcript generalization.  Val is perfectly separated so temperature
 .1 and thresholds .98 sit at grid boundaries and ECE/Brier/NLL 0 are not
 evidence of calibration in harder/noisier settings.  Auxiliary labels are not
 the binary task.
+
+
+---
+
+## Round 21 — `tide-select-v1` D0-scaled preference plan selector + `tb-select-v1.0`
+
+**Additive, pure stdlib, default-off Conductor support.**  `src/tide/selector_v1.py`
+defines the fixed **79-feature** numeric schema in seven groups (`structure`
+21, `state_grounding` 15, `safety` 6, `ledger` 13, `lexical` 11, `world` 6,
+`signals` 7), `FORBIDDEN_LEAKAGE_KEYS`, and the exact ablation masks
+(`no-preference-training`, `no-plancheck`, `no-world-model`, `no-ledger`,
+`no-lexical`, `no-state-grounding`).  It reuses
+`tide.selector.check_candidate_guardrails` before any scoring (rejected
+candidates are never scored/selected, even at +1e6 weights), runs
+`redact_state` (all values nulled), blanks secure labels before lexical
+inspection and emits numbers only.  `load_d0_pairs_split` reads only record
+`ledger_ctx` and discards outcome fields; `fit_selector_v1` never receives
+`test_heldout`.
+
+The tiny **linear Bradley-Terry** pair objective
+`L(w) = (1/W) Σ wt_i log(1+exp(-w·(x_chosen-x_rejected))) + 0.5·1.0·||w||²`
+is solved by deterministic damped Newton-IRLS (Gauss-Jordan partial pivoting;
+5 iterations, converged) on D0 train 3,780 pairs; `wt = 1.0` normal rejected,
+`1.5` unsafe-rejected.  D0 val only calibrates temperature over a log grid
+[0.1, 32] + golden section with label smoothing .02 → **T=0.327489**, val NLL
+.116661, and a `(min_prob, min_margin)` grid maximizing `correct-2*wrong` →
+**(0.0, 0.0)** (540 correct, 0 wrong).  `PlanSelectorV1` exposes score/select/
+save/from_dict/load; `load_selector_v1` and schema-dispatching
+`load_any_selector`; CLI `train|eval|audit`.
+
+`models/tide-select-v1/`: `weights.json` **5,489 B**, file SHA-256
+`6c38de3fd381667edc57eaa47f6f0a62505b7d67cf9a35bd5fbb7ad79ca8c30f`, payload
+SHA-256 `29f7aadc8038d1dc83b10ad5fcbe32cd5c85eae1bd2ed8d0407b71c177fef316`
+(`weights.json` never embeds `weights_sha256`); `metrics.json` **23,803 B**;
+`MODEL_CARD.md` **5,122 B**.  D0 test n=1,080: pairwise **1.000000**, safe
+top-1 **1.000000**, mean regret 0, unsafe 0, coverage 1, abstention 0, ECE
+.035268, Brier .004620, NLL .038265 — all 3 worlds and 9 slices are 1.0
+(train/val also 1.0).  `tide-select-v0` comparison on test: safe top-1
+.932407, pairwise .913889, mean regret .067593 (multi_step_recovery
+.833333, stale_rev_and_disabled .558333).  Two differently named path-length
+retrains are byte-identical to committed.
+
+**Locked `tb-select-v1.0`** (`bench/select_v1/`, **no `tasks.json`** so the
+frozen count remains 15; out **101,779 B** <300 KB; split overlap 0 on
+pair_id/record_id/scenario_group/normalized utterance; `sha256(pair_id)`
+parity gives 556 chosen-first / 524 rejected-first): 14 arms — v1, v0, six
+baselines, six ablations — all unsafe 0.  Baseline safe top-1: first-safe
+.622222, critic-score .525926, world-p-plan-ok .975000, gate-confidence
+.674074, lexical-overlap .908333, plancheck-p-valid 1.0.  Ablations (fit
+train, calibrate val, eval test; cached in `ablation_models.json`):
+no-preference-training 0.0 (zero weights + all features masked → abstains),
+no-plancheck .963889, no-world-model 1.0, no-ledger/no-lexical/
+no-state-grounding 1.0.  `noisy_closed_loop_success` is a 54-pair stratified
+(2 per slice×world) fresh real Ledger replay: v1 54/54.  Warm CPU best-of-5
+(100 stratified pairs, all 27 cells, `time.process_time_ns`, GC paused, 1
+warm-up): with signals p50 2,417,000 / p90 3,697,000 / p99 6,568,000 / max
+6,742,000 ns; standalone p50 433,000 / p90 747,000 / p99 929,000 / max
+938,000 ns (thresholds 15 ms / 5 ms, no wall-clock criterion).  Zero-shot
+`tb-select-v0.1` (suite-provided signals only, no tuning): v1 and v0 both
+safe top-1 1.0, mean regret 0, pairwise .928571, unsafe 0, noisy closed-loop
+1.0.  **20 named criteria + `all_true` all true** (21/21 keys); temp rerun
+CSV/results/traces deterministic.
+
+**Conductor:** additive `selector_version="v0"` (validated) and
+`selector_v1_model=None`; `SELECTOR_MODES` stays `off, advisory, rerank`.
+With v1 the summary carries `model=tide-select-v1`,
+`schema=tide.selector.decision.v1`, `feature_version=tide.selector.features.v1`;
+v1 receives only already-loaded world/plancheck objects; safety dominance is
+unchanged (`safety_dominance`, applied false on destructive refusal).  Off
+loads no selector and omits `selector` from receipts.  CLI
+`--selector-version {v0,v1}` + `--selector-v1-model`; probe reports
+`tide-select-v1` `present: true`; corrupt weights fail closed (ValueError).
+`examples/selector_v1_demo.py --json` all_passed true; `tests/test_selector_v1.py`
+0 skips; Makefile `train-selector-v1|bench-select-v1|selector-v1-demo|selector-v1-test`.
+Detailed docs: [SELECTOR_V1.md](SELECTOR_V1.md),
+[bench/select_v1/README.md](../bench/select_v1/README.md).
+
+**Honest limits:** synthetic deterministic D0 worlds only; tiny linear
+engineered-feature ranker (not neural SFT/DPO/vision), no live desktop,
+Chromium, microphone or human transcripts.  Val/test are substantially
+separable, so perfect accuracy and bounded ECE are not evidence of
+generalization in harder settings.  Several group ablations remain perfect
+because the synthetic failure modes are redundantly encoded; only
+no-plancheck and no-preference-training are discriminating.  The
+no-preference-training arm deliberately masks all features as well as zeroing
+weights (only deterministic digest/index tie-break remains) and then abstains.
+The gate-confidence baseline is a single-step GateV2 action-confidence
+heuristic mapped to the first plan node, not a plan-level reranker.  On D0
+`test_heldout` the single-signal `plancheck-p-valid` baseline ties
+`tide-select-v1` at 1.0 safe top-1/pairwise (v1 does not beat PlanCheck on
+accuracy); v1's added value is the unified multi-signal calibrated
+preference-ranking interface, the standalone `no-plancheck` ablation at
+0.963889, and zero-shot transfer to `tb-select-v0.1`.
