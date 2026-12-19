@@ -1667,24 +1667,21 @@ class TestBenchmark(unittest.TestCase):
                 (OUT_DIR / "results.json").read_text(encoding="utf-8"))["criteria"])
 
     def test_repo_round24_footprint_under_1_5_mb(self):
-        cp = subprocess.run(
-            ["git", "status", "--porcelain", "--untracked-files=all"],
-            cwd=str(ROOT), stdout=subprocess.PIPE, text=True, check=True,
-        )
-        total = 0
-        files: list[str] = []
-        for line in cp.stdout.splitlines():
-            if not line.strip():
-                continue
-            path = line[3:]
-            if " -> " in path:
-                path = path.split(" -> ", 1)[1]
-            if path.endswith(".pyc") or "__pycache__" in path:
-                continue
-            full = ROOT / path
-            if full.is_file():
-                total += full.stat().st_size
-                files.append(path)
+        # Committed Round-24 paths: do NOT depend on git status, which is empty
+        # in a clean CI checkout after this commit.
+        files = [
+            "CURRENT.md", "Makefile", "README.md",
+            "bench/ocr/README.md", "bench/ocr/__init__.py",
+            "bench/ocr/out/results.csv", "bench/ocr/out/results.json",
+            "bench/ocr/out/summary.csv", "bench/ocr/out/traces.jsonl",
+            "bench/ocr/run.py", "bench/ocr/scenarios.py", "docs/OCR.md",
+            "docs/V2_FULL_CONTROL.md", "examples/ocr_v0_demo.py",
+            "src/tide/__init__.py", "src/tide/conductor.py",
+            "src/tide/ocr.py", "tests/test_ocr.py",
+        ]
+        missing = [name for name in files if not (ROOT / name).is_file()]
+        self.assertEqual(missing, [])
+        total = sum((ROOT / name).stat().st_size for name in files)
         self.assertLess(total, 1_500_000)
         self.assertIn("src/tide/ocr.py", files)
         self.assertIn("bench/ocr/out/results.json", files)
