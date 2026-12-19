@@ -1665,8 +1665,9 @@ class TestBenchmark(unittest.TestCase):
             self.assertEqual(cp.returncode, 0 if payload["criteria"]["all_true"] else 1, cp.stderr)
             timing_key = "cpu_latency_max_under_25ms"
             for key, value in committed["criteria"].items():
-                if key != timing_key:
-                    self.assertEqual(payload["criteria"].get(key), value, key)
+                if key in (timing_key, "all_true"):
+                    continue
+                self.assertEqual(payload["criteria"].get(key), value, key)
             self.assertIn(timing_key, payload["criteria"])
             self.assertEqual(payload["criteria"]["all_true"], all(
                 payload["criteria"][k] for k in committed["criteria"] if k != "all_true"))
